@@ -23,7 +23,10 @@ if(args.Length>0 && args[0]=="audit") {
   Sevo.Framework.Runtime.ContractAudit.EvaluateTerrainPlacement(current.MainModule),
   Sevo.Framework.Runtime.ContractAudit.EvaluateAsteroidDepositCoordinates(current.MainModule),
   Sevo.Framework.Runtime.ContractAudit.EvaluateStockWreckSources(current.MainModule),
-  Sevo.Framework.Runtime.ContractAudit.EvaluateTerrainRadialPlacement(current.MainModule)
+  Sevo.Framework.Runtime.ContractAudit.EvaluateTerrainRadialPlacement(current.MainModule),
+  Sevo.Framework.Runtime.ContractAudit.EvaluatePaintTools(current.MainModule),
+  Sevo.Framework.Runtime.ContractAudit.EvaluateKeybinds(current.MainModule),
+  Sevo.Framework.Runtime.ContractAudit.EvaluateModalMenus(current.MainModule)
  }) Console.WriteLine($"{capability.Name}: {capability.Available}; {capability.Reason}");
  var functional=Sevo.Framework.Runtime.ContractAudit.EvaluateFunctionalCommands(current.MainModule);
  Console.WriteLine($"{functional.Name}: {functional.Available}; {functional.Reason}");
@@ -118,6 +121,7 @@ checks += GalaxyCatalogPinTests.Run();
 checks += TerrainPlacementTests.Run();
 checks += GridDestructionTests.Run();
 checks += GalaxyCatalogPreEntryTests.Run();
+checks += PaintKeybindModalTests.Run();
 void Check(bool ok,string name) { checks++; if(!ok) throw new Exception(name); }
 void Reject(Action action,string name) { checks++; try { action(); } catch(InvalidOperationException) { return; } throw new Exception(name); }
 ContentRequest R(string key,int revision=1) => new(key,ResourceKind.Brick,revision);
