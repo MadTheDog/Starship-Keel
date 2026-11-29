@@ -56,17 +56,21 @@ namespace Sevo.Framework.Runtime
             state = default;
             if (kind == MachineKind.Crusher && TryCrusher(nativeIndex, out var crusher))
             {
+                var inputId = CrusherFields.InputItemId(ref crusher);
+                var outputId = CrusherFields.OutputItemId(ref crusher);
                 state = new MachineNativeState(kind, nativeIndex, crusher.StorageId, crusher.brickCoord,
-                    crusher.inputItemId, crusher.outputItemId, crusher.completion,
-                    crusher.outputItemId == 0 && CrusherFields.Process(ref crusher) == CrusherProcessType.none,
+                    inputId, outputId, crusher.completion,
+                    outputId == 0 && CrusherFields.Process(ref crusher) == CrusherProcessType.none,
                     CrusherFields.AutoInput(ref crusher), CrusherFields.PullInput(ref crusher), CrusherFields.PushOutput(ref crusher),
-                    crusher.isCrushing, crusher.State > 0.5f && crusher.drillBitItemId > 0);
+                    crusher.isCrushing, crusher.State > 0.5f && CrusherFields.DrillBitItemId(ref crusher) > 0);
                 return true;
             }
             if (kind == MachineKind.Furnace && TryFurnace(nativeIndex, out var furnace))
             {
+                var inputId = FurnaceFields.InputItemId(ref furnace);
+                var outputId = FurnaceFields.OutputItemId(ref furnace);
                 state = new MachineNativeState(kind, nativeIndex, furnace.StorageId, furnace.brickCoord,
-                    furnace.inputItemId, furnace.outputItemId, furnace.completion, furnace.outputItemId == 0,
+                    inputId, outputId, furnace.completion, outputId == 0,
                     FurnaceFields.AutoInput(ref furnace), FurnaceFields.PullInput(ref furnace), FurnaceFields.PushOutput(ref furnace),
                     furnace.isSmelting, furnace.State != 0f);
                 return true;
@@ -84,12 +88,12 @@ namespace Sevo.Framework.Runtime
                 return false;
 
             if (Kind == MachineKind.Crusher && TryCrusher(NativeIndex, out var crusher)
-                && Matches(crusher.StorageId, crusher.brickCoord, crusher.inputItemId, crusher.outputItemId)
+                && Matches(crusher.StorageId, crusher.brickCoord, CrusherFields.InputItemId(ref crusher), CrusherFields.OutputItemId(ref crusher))
                 && CrusherFields.Process(ref crusher) == CrusherProcessType.none)
             {
-                crusher.inputItemId = input.id;
+                CrusherFields.InputItemId(ref crusher) = input.id;
                 crusher.inputItemIdForCraft = input.id;
-                crusher.outputItemId = pendingOutputId;
+                CrusherFields.OutputItemId(ref crusher) = pendingOutputId;
                 crusher.isDirtyForUI = true;
                 CrusherFields.InputSnapshot(ref crusher) = input;
                 CrusherFields.InputQuantity(ref crusher) = inputCount;
@@ -102,11 +106,11 @@ namespace Sevo.Framework.Runtime
                 return true;
             }
             if (Kind == MachineKind.Furnace && TryFurnace(NativeIndex, out var furnace)
-                && Matches(furnace.StorageId, furnace.brickCoord, furnace.inputItemId, furnace.outputItemId))
+                && Matches(furnace.StorageId, furnace.brickCoord, FurnaceFields.InputItemId(ref furnace), FurnaceFields.OutputItemId(ref furnace)))
             {
-                furnace.inputItemId = input.id;
+                FurnaceFields.InputItemId(ref furnace) = input.id;
                 furnace.inputItemIdForCraft = input.id;
-                furnace.outputItemId = pendingOutputId;
+                FurnaceFields.OutputItemId(ref furnace) = pendingOutputId;
                 furnace.isDirty = true;
                 FurnaceFields.InputSnapshot(ref furnace) = input;
                 FurnaceFields.Completion(ref furnace) = 0f;
@@ -147,7 +151,7 @@ namespace Sevo.Framework.Runtime
         internal bool Finish(StorageContext context)
         {
             if (TryStagedCrusher(out var crusher) && HasState(crusher.onOreCrushed)
-                && CanWearDrillBit(crusher.drillBitItemId, context)
+                && CanWearDrillBit(CrusherFields.DrillBitItemId(ref crusher), context)
                 && CanCommit(context, CrusherFields.InputSnapshot(ref crusher), CrusherFields.InputQuantity(ref crusher)))
             {
                 var commands = new NativeList<JobCommand>(Allocator.Temp);
@@ -246,7 +250,7 @@ namespace Sevo.Framework.Runtime
         {
             if (TryStagedCrusher(out var crusher, requireCurrentInput: false))
             {
-                crusher.outputItemId = 0;
+                CrusherFields.OutputItemId(ref crusher) = 0;
                 crusher.inputItemIdForCraft = 0;
                 crusher.isDirtyForUI = true;
                 CrusherFields.Process(ref crusher) = CrusherProcessType.none;
@@ -258,7 +262,7 @@ namespace Sevo.Framework.Runtime
             }
             if (TryStagedFurnace(out var furnace, requireCurrentInput: false))
             {
-                furnace.outputItemId = 0;
+                FurnaceFields.OutputItemId(ref furnace) = 0;
                 furnace.inputItemIdForCraft = 0;
                 furnace.isDirty = true;
                 FurnaceFields.Schematic(ref furnace) = default;
@@ -317,7 +321,7 @@ namespace Sevo.Framework.Runtime
         {
             crusher = default;
             return Kind == MachineKind.Crusher && PendingOutputId > 0 && TryCrusher(NativeIndex, out crusher)
-                && Matches(crusher.StorageId, crusher.brickCoord, crusher.inputItemId, crusher.outputItemId, requireCurrentInput)
+                && Matches(crusher.StorageId, crusher.brickCoord, CrusherFields.InputItemId(ref crusher), CrusherFields.OutputItemId(ref crusher), requireCurrentInput)
                 && (!requireCurrentInput || crusher.inputItemIdForCraft == InputItemId)
                 && CrusherFields.Speed(ref crusher) == 0f && CrusherFields.Process(ref crusher) == CrusherProcessType.stoneOreBits;
         }
@@ -326,7 +330,7 @@ namespace Sevo.Framework.Runtime
         {
             furnace = default;
             return Kind == MachineKind.Furnace && PendingOutputId > 0 && TryFurnace(NativeIndex, out furnace)
-                && Matches(furnace.StorageId, furnace.brickCoord, furnace.inputItemId, furnace.outputItemId, requireCurrentInput)
+                && Matches(furnace.StorageId, furnace.brickCoord, FurnaceFields.InputItemId(ref furnace), FurnaceFields.OutputItemId(ref furnace), requireCurrentInput)
                 && (!requireCurrentInput || furnace.inputItemIdForCraft == InputItemId)
                 && FurnaceFields.Speed(ref furnace) == 0f;
         }
@@ -357,6 +361,9 @@ namespace Sevo.Framework.Runtime
 
         private static class CrusherFields
         {
+            internal static readonly AccessTools.StructFieldRef<CrusherCommandData, int> InputItemId = AccessTools.StructFieldRefAccess<CrusherCommandData, int>("inputItemId");
+            internal static readonly AccessTools.StructFieldRef<CrusherCommandData, int> OutputItemId = AccessTools.StructFieldRefAccess<CrusherCommandData, int>("outputItemId");
+            internal static readonly AccessTools.StructFieldRef<CrusherCommandData, int> DrillBitItemId = AccessTools.StructFieldRefAccess<CrusherCommandData, int>("drillBitItemId");
             internal static readonly AccessTools.StructFieldRef<CrusherCommandData, float> Speed = AccessTools.StructFieldRefAccess<CrusherCommandData, float>("speed");
             internal static readonly AccessTools.StructFieldRef<CrusherCommandData, float> Completion = AccessTools.StructFieldRefAccess<CrusherCommandData, float>("<completion>k__BackingField");
             internal static readonly AccessTools.StructFieldRef<CrusherCommandData, CrusherProcessType> Process = AccessTools.StructFieldRefAccess<CrusherCommandData, CrusherProcessType>("processType");
@@ -372,6 +379,8 @@ namespace Sevo.Framework.Runtime
 
         private static class FurnaceFields
         {
+            internal static readonly AccessTools.StructFieldRef<FurnaceCommandData, int> InputItemId = AccessTools.StructFieldRefAccess<FurnaceCommandData, int>("inputItemId");
+            internal static readonly AccessTools.StructFieldRef<FurnaceCommandData, int> OutputItemId = AccessTools.StructFieldRefAccess<FurnaceCommandData, int>("outputItemId");
             internal static readonly AccessTools.StructFieldRef<FurnaceCommandData, float> Speed = AccessTools.StructFieldRefAccess<FurnaceCommandData, float>("speed");
             internal static readonly AccessTools.StructFieldRef<FurnaceCommandData, float> Completion = AccessTools.StructFieldRefAccess<FurnaceCommandData, float>("<completion>k__BackingField");
             internal static readonly AccessTools.StructFieldRef<FurnaceCommandData, CraftingSchematic> Schematic = AccessTools.StructFieldRefAccess<FurnaceCommandData, CraftingSchematic>("schematic");

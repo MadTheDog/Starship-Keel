@@ -240,7 +240,7 @@ namespace Sevo.Framework.Runtime
                     && target.DeclaringType.FullName == MachineCommands && target.Name == "Dispose" && target.Parameters.Count == 0))
                 throw new InvalidOperationException("Native command dispatch no longer owns its temporary list: " + name);
 
-            AuditMachineUi(module, type, ui, dragName);
+            AuditMachineUi(module, type, ui, dragName, isFurnace);
             AuditMachineSave(module, type, name);
         }
 
@@ -283,7 +283,7 @@ namespace Sevo.Framework.Runtime
             };
         }
 
-        private static void AuditMachineUi(ModuleDefinition module, string type, string ui, string dragName)
+        private static void AuditMachineUi(ModuleDefinition module, string type, string ui, string dragName, bool isFurnace)
         {
             var awake = MachineBody(RequireMachineMethod(module, ui, "Awake", false, MachineVoid));
             var drag = RequireMachineMethod(module, ui, dragName, false, MachineBool, MachineItem);
@@ -298,15 +298,71 @@ namespace Sevo.Framework.Runtime
                 throw new InvalidOperationException("Native manual drop or pending output lock changed: " + ui);
             MachineCallIndex(MachineBody(drag), stockPredicate);
             var change = RequireMachineMethod(module, ui, "OnInputSlotUpdated", false, MachineVoid, MachineInt, MachineInt, MachineInt, MachineInt);
-            if (!MachineBody(change).Any(instruction => MachineFieldAccess(instruction, type, "inputItemId", Code.Stfld)))
+            var changeBody = MachineBody(change);
+            if (!changeBody.Any(instruction => MachineFieldAccess(instruction, type, "inputItemId", Code.Stfld))
+                && !PublishesMachineInputViaSlotSetter(module, type, ui, changeBody, isFurnace))
                 throw new InvalidOperationException("The native input slot no longer publishes the machine input item: " + ui);
             var slotClick = MachineBody(RequireMachineMethod(module, "ItemSlot", "OnClick", false, MachineVoid));
             var slotDrop = MachineBody(RequireMachineMethod(module, "ItemSlot", "DropItem", false, MachineVoid));
             if (!MachineBody(block).Any(instruction => MachineFieldAccess(instruction, "ItemSlot", "isBlocked", Code.Stfld))
-                || !MachineFieldAccess(slotClick[1], "ItemSlot", "isBlocked", Code.Ldfld) || !MachineReturnsIfBlocked(slotClick, 2)
-                || !MachineFieldAccess(slotDrop[3], "ItemSlot", "isBlocked", Code.Ldfld)
-                || slotDrop[4].OpCode.Code != Code.Or || !MachineReturnsIfBlocked(slotDrop, 5))
+                || !MachineGuardsBlockedOnClick(slotClick)
+                || !MachineGuardsBlockedDrop(slotDrop))
                 throw new InvalidOperationException("Stock slot blocking no longer guards manual changes.");
+        }
+
+        private static bool MachineGuardsBlockedOnClick(Instruction[] body)
+        {
+            if (body.Length < 4 || body[0].OpCode.Code != Code.Ldarg_0
+                || !MachineFieldAccess(body[1], "ItemSlot", "isBlocked", Code.Ldfld))
+                return false;
+            if (MachineReturnsIfBlocked(body, 2))
+                return true;
+            return body[2].OpCode.Code is Code.Brtrue or Code.Brtrue_S
+                && body[2].Operand is Instruction target && target.OpCode.Code == Code.Ret;
+        }
+
+        private static bool MachineGuardsBlockedDrop(Instruction[] body)
+        {
+            if (body.Length < 7 || body[0].OpCode.Code != Code.Ldarg_0
+                || !MachineFieldAccess(body[1], "ItemSlot", "isFreezed", Code.Ldfld))
+                return false;
+            // Bitwise form: if (isFreezed | isBlocked) return;
+            if (body[2].OpCode.Code == Code.Ldarg_0
+                && MachineFieldAccess(body[3], "ItemSlot", "isBlocked", Code.Ldfld)
+                && body[4].OpCode.Code == Code.Or
+                && MachineReturnsIfBlocked(body, 5))
+                return true;
+            // Short-circuit form: if (isFreezed || isBlocked) return;
+            return body[2].OpCode.Code is Code.Brtrue or Code.Brtrue_S
+                && body[2].Operand is Instruction earlyRet && earlyRet.OpCode.Code == Code.Ret
+                && body[3].OpCode.Code == Code.Ldarg_0
+                && MachineFieldAccess(body[4], "ItemSlot", "isBlocked", Code.Ldfld)
+                && MachineReturnsIfBlocked(body, 5)
+                && ReferenceEquals(earlyRet, body[6]);
+        }
+
+        private static bool PublishesMachineInputViaSlotSetter(ModuleDefinition module, string type, string ui,
+            Instruction[] changeBody, bool isFurnace)
+        {
+            const string slotEnum = "VoxelEngine.CommandItemSlot";
+            var setSlot = Method(module, type, "SetItemIdInSlot", false, MachineVoid, slotEnum, MachineInt);
+            if (setSlot == null || !setSlot.HasBody) return false;
+            var expectedMember = isFurnace ? "FurnaceInput" : "CrusherInput";
+            var slotField = module.GetType(slotEnum)?.Fields.SingleOrDefault(field => field.Name == expectedMember && field.IsLiteral);
+            if (slotField?.Constant == null) return false;
+            int expectedSlot = Convert.ToInt32(slotField.Constant);
+            var calls = changeBody.Select((instruction, index) => (instruction, index))
+                .Where(value => MachineCall(value.instruction, setSlot)).Select(value => value.index).ToArray();
+            if (calls.Length != 1) return false;
+            int callIndex = calls[0];
+            if (callIndex < 4 || Constant(changeBody[callIndex - 4]) != expectedSlot
+                || !MachineFieldAccess(changeBody[callIndex - 2], ui, "slotInput", Code.Ldfld))
+                return false;
+            var push = Method(module, type, "PushItself", false, MachineVoid);
+            if (push == null) return false;
+            var setterBody = MachineBody(setSlot);
+            return setterBody.Any(instruction => MachineFieldAccess(instruction, type, "inputItemId", Code.Stfld))
+                && setterBody.Any(instruction => MachineCall(instruction, push));
         }
 
         private static bool MachineReturnsIfBlocked(Instruction[] body, int branch)

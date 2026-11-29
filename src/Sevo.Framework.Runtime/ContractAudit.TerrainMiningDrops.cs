@@ -24,8 +24,11 @@ namespace Sevo.Framework.Runtime
                 MethodDefinition Require(string type, string name, bool isStatic, string result, params string[] parameters) =>
                     Method(module, type, name, isStatic, result, parameters)
                     ?? throw new InvalidOperationException("Terrain mining dependency changed: " + type + "." + name);
-                var drop = Require(octree, "CheckIfDropRock", true, voidType, integer, "Manager.ImpactData", voxel,
-                    boolean, "World.Terrain.OctreeNodeData", "Unity.Mathematics.int3");
+                var drop = Method(module, octree, "CheckIfDropRock", true, voidType, integer, "Manager.ImpactData", voxel,
+                        boolean, "World.Terrain.OctreeNodeData", "Unity.Mathematics.int3")
+                    ?? Method(module, octree, "CheckIfDropRock", true, voidType, integer, "Manager.ImpactData", voxel,
+                        boolean, "World.Terrain.OctreeNodeData&", "Unity.Mathematics.int3")
+                    ?? throw new InvalidOperationException("Terrain mining dependency changed: " + octree + ".CheckIfDropRock");
                 var edit = Require(octree, "UpdateDensitiesOnNode", true, voidType, integer,
                     "Unity.Mathematics.float3", "Manager.ImpactData", "Vector3l");
                 var spawn = Require(item, "SpawnRandomItem", true, integer, item + "&", "Vector3l",

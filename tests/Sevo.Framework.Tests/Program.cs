@@ -23,7 +23,10 @@ if(args.Length>0 && args[0]=="audit") {
   Sevo.Framework.Runtime.ContractAudit.EvaluateTerrainPlacement(current.MainModule),
   Sevo.Framework.Runtime.ContractAudit.EvaluateAsteroidDepositCoordinates(current.MainModule),
   Sevo.Framework.Runtime.ContractAudit.EvaluateStockWreckSources(current.MainModule),
-  Sevo.Framework.Runtime.ContractAudit.EvaluateTerrainRadialPlacement(current.MainModule)
+  Sevo.Framework.Runtime.ContractAudit.EvaluateTerrainRadialPlacement(current.MainModule),
+  Sevo.Framework.Runtime.ContractAudit.EvaluateMachineRecipes(current.MainModule),
+  Sevo.Framework.Runtime.ContractAudit.EvaluateStorageConnectors(current.MainModule),
+  Sevo.Framework.Runtime.ContractAudit.EvaluateTerrainMiningDrops(current.MainModule)
  }) Console.WriteLine($"{capability.Name}: {capability.Available}; {capability.Reason}");
  var functional=Sevo.Framework.Runtime.ContractAudit.EvaluateFunctionalCommands(current.MainModule);
  Console.WriteLine($"{functional.Name}: {functional.Available}; {functional.Reason}");
@@ -179,6 +182,7 @@ using(var framework=AssemblyDefinition.ReadAssembly(typeof(Sevo.Framework.Runtim
   "the supported brick factories expose native Codex category selection");
 }
 StorageConnectorAuditTests.Run(game.MainModule, Check);
+MachineAndMiningAuditTests.Run(game.MainModule, Check);
 NativeBlockVariantAuditTests.Run(game.MainModule, Check);
 GridRecoveryAuditTests.Run(game.MainModule, Check);
 TransferLinkAuditTests.Run(game.MainModule, Check);
