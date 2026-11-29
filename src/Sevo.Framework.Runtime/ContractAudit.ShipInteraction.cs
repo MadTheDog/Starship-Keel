@@ -80,8 +80,18 @@ namespace Sevo.Framework.Runtime
                 if (Method(module, "VoxelEngine.ActionActivate", "ExitYoke", false, "System.Void") is not { IsPublic: true })
                     throw new InvalidOperationException("Native ActionActivate.ExitYoke contract changed.");
 
+                var driveType = module.GetType("SpaceshipDrive")
+                    ?? throw new InvalidOperationException("Missing native SpaceshipDrive type.");
+                if (Method(module, "SpaceshipDrive", "UpdateShipTransform", false, "System.Void", "Game.VehicleControlInput") is not { IsPublic: true, HasBody: true }
+                    || !driveType.Fields.Any(f => f.Name == "spaceship" && !f.IsStatic && f.FieldType.FullName == spaceship))
+                    throw new InvalidOperationException("Native SpaceshipDrive.UpdateShipTransform flight input hook changed.");
+
+                if (Method(module, "VoxelEngine.EntitySubSystems", "SetNewSubSystemTarget", false, "System.Void", "VoxelEngine.SubSystemTarget") is not { IsPublic: true }
+                    || !Field(module, "VoxelEngine.EntitySubSystems", "SubSystemTarget", "VoxelEngine.SubSystemTarget", false))
+                    throw new InvalidOperationException("Native EntitySubSystems targeting contract changed.");
+
                 return new CapabilityResult(capability, true,
-                    "Validated ship crosshair targeting (grids, ships, stations, gas clouds), contextual F-menu actions, Holomap, and Free Look hook.");
+                    "Validated ship crosshair targeting (grids, ships, stations, gas clouds), contextual F-menu actions, subsystem selection, Holomap, keyboard flight during modals, and Free Look hook.");
             }
             catch (Exception exception)
             {

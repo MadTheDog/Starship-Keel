@@ -41,7 +41,7 @@ Starship EVO stores full 24-bit RGB `Color32` paint values directly on bricks, w
 
 - **Crosshair target selection (`TryFindCrosshairTarget` / `TrySelectCrosshairTarget`)**: Scans live `HUD_TrackingWidgetResources.datas` (ships, grids, stations, wrecks, ground structures, fuel/gas clouds, ring habitats, waypoints, and warp targets) and selects the visible target closest to the player's crosshair without cycling through unrelated objects.
 - **Native ship contextual F-menu actions (`GetNativeContextualActions`)**: Calls `TrackingData.BuildContextualMenu` dynamically for the piloted ship and selected target, returning clean labels paired with invokable delegates (Hailing, Contact Station/Fuel Hub, Request Landing Pad, Request Shipyard, Request Docking, Request Parking, Undock, Cancel Landing/Docking, Autopilot, Warp, Force Auto-Fire, and mission actions).
-- **Piloting utilities & Free Look suppression**: `TryOpenHolomap`, `TryCycleSubsystemTarget`, `TryToggleFreeLook`, `TryExitSpaceshipControl`, and `RegisterFreeLookSuppressor` (cleanly keeps `PlayerState.ViewLocked` steady when a mod reuses Middle Mouse for a radial wheel or crosshair targeter).
+- **Piloting utilities, direct subsystem targeting, & keyboard flight during modals**: `TryOpenHolomap`, `TryGetSubsystemTarget`, `TrySetSubsystemTarget`, `TryCycleSubsystemTarget`, `TryClearTarget`, `TryToggleFreeLook`, `TryExitSpaceshipControl`, `RegisterFreeLookSuppressor` (keeps `PlayerState.ViewLocked` steady when Middle Mouse is shared), and `RegisterKeyboardFlightDuringModal` (keeps WASD/Space/Ctrl/Q/E/Boost/Lightcruise active while a piloting radial wheel holds cursor focus).
 
 ### Distinct use cases
 

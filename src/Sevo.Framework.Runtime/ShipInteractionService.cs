@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 using Common;
+using Common.Settings;
 using Game;
 using HarmonyLib;
 using Manager;
@@ -72,10 +73,13 @@ namespace Sevo.Framework.Runtime
     {
         private static readonly SortedDictionary<string, Func<bool>> FreeLookSuppressors
             = new SortedDictionary<string, Func<bool>>(StringComparer.Ordinal);
+        private static readonly SortedDictionary<string, Func<bool>> KeyboardFlightModals
+            = new SortedDictionary<string, Func<bool>>(StringComparer.Ordinal);
         private static readonly Regex RichTagRegex = new Regex("<[^>]+>", RegexOptions.Compiled);
         private static readonly Regex DigitPrefixRegex = new Regex("^\\[\\d+\\]\\s*", RegexOptions.Compiled);
 
         private static FieldInfo? baseVehicleViewLockedField;
+        private static FieldInfo? driveSpaceshipField;
         private static MethodInfo? fmodPlayOneShotMethod;
         private static Action<string>? report;
         private static bool installed;
@@ -129,6 +133,25 @@ namespace Sevo.Framework.Runtime
             var key = ownerId + ":" + localName;
             ContentAllocator.ValidateKey(key);
             return FreeLookSuppressors.Remove(key);
+        }
+
+        /// <summary>
+        /// Register a predicate that keeps keyboard ship flight controls (WASD/Space/Ctrl thrust, Q/E roll, Boost, Lightcruise)
+        /// active while a modal overlay (such as a piloting radial wheel) owns the mouse cursor, while keeping mouse pitch/yaw zeroed.
+        /// </summary>
+        public static void RegisterKeyboardFlightDuringModal(string ownerId, string localName, Func<bool> allowKeyboardFlight)
+        {
+            var key = ownerId + ":" + localName;
+            ContentAllocator.ValidateKey(key);
+            if (allowKeyboardFlight == null) throw new ArgumentNullException(nameof(allowKeyboardFlight));
+            KeyboardFlightModals[key] = allowKeyboardFlight;
+        }
+
+        public static bool UnregisterKeyboardFlightDuringModal(string ownerId, string localName)
+        {
+            var key = ownerId + ":" + localName;
+            ContentAllocator.ValidateKey(key);
+            return KeyboardFlightModals.Remove(key);
         }
 
         public static bool TryGetCurrentTarget(out ShipTargetSnapshot snapshot)
@@ -307,6 +330,67 @@ namespace Sevo.Framework.Runtime
             }
         }
 
+        public static bool TryClearTarget(bool playSound = true)
+        {
+            if (!IsPilotingSpaceship) return false;
+            try
+            {
+                var ship = HUD_TargetManager.Spaceship;
+                if (ship == null) return false;
+                HUD_TargetManager.OnNewHolomapTarget(0, ship);
+                if (playSound) TryPlayUiEvent("Event_CycleShipTarget");
+                return HUD_TargetManager.CurrentTargetId == 0;
+            }
+            catch (Exception exception)
+            {
+                report?.Invoke("ShipInteractionService.TryClearTarget failed: " + exception.Message);
+                return false;
+            }
+        }
+
+        public static bool TryGetSubsystemTarget(out int subsystemIndex, out string subsystemName)
+        {
+            subsystemIndex = 0;
+            subsystemName = string.Empty;
+            if (!IsPilotingSpaceship) return false;
+            try
+            {
+                var entity = HUD_TargetManager.PlayerEntity;
+                if (entity?.SubSystems == null) return false;
+                var current = entity.SubSystems.SubSystemTarget;
+                subsystemIndex = (int)current;
+                subsystemName = FormatSubsystemName(current);
+                return true;
+            }
+            catch (Exception exception)
+            {
+                report?.Invoke("ShipInteractionService.TryGetSubsystemTarget failed: " + exception.Message);
+                return false;
+            }
+        }
+
+        /// <summary>Directly sets the weapon subsystem target (0=Hull, 1=Reactor, 2=Thruster, 3=Shield, 4=Weapon).</summary>
+        public static bool TrySetSubsystemTarget(int subsystemIndex, out string subsystemName)
+        {
+            subsystemName = string.Empty;
+            if (!IsPilotingSpaceship || subsystemIndex < 0 || subsystemIndex > 4) return false;
+            try
+            {
+                var entity = HUD_TargetManager.PlayerEntity;
+                if (entity?.SubSystems == null) return false;
+                var nextEnum = (SubSystemTarget)subsystemIndex;
+                entity.SubSystems.SetNewSubSystemTarget(nextEnum);
+                TryPlayUiEvent("Event_CycleSubSystem");
+                subsystemName = FormatSubsystemName(nextEnum);
+                return true;
+            }
+            catch (Exception exception)
+            {
+                report?.Invoke("ShipInteractionService.TrySetSubsystemTarget failed: " + exception.Message);
+                return false;
+            }
+        }
+
         public static bool TryCycleSubsystemTarget(out string nextSubsystemName)
         {
             nextSubsystemName = string.Empty;
@@ -316,11 +400,7 @@ namespace Sevo.Framework.Runtime
                 var entity = HUD_TargetManager.PlayerEntity;
                 if (entity?.SubSystems == null) return false;
                 int next = ((int)entity.SubSystems.SubSystemTarget + 1) % 5;
-                var nextEnum = (SubSystemTarget)next;
-                entity.SubSystems.SetNewSubSystemTarget(nextEnum);
-                TryPlayUiEvent("Event_CycleSubSystem");
-                nextSubsystemName = nextEnum.ToString();
-                return true;
+                return TrySetSubsystemTarget(next, out nextSubsystemName);
             }
             catch (Exception exception)
             {
@@ -328,6 +408,16 @@ namespace Sevo.Framework.Runtime
                 return false;
             }
         }
+
+        private static string FormatSubsystemName(SubSystemTarget target) => target switch
+        {
+            SubSystemTarget.hull => "Hull",
+            SubSystemTarget.reactor => "Reactor",
+            SubSystemTarget.thruster => "Thruster",
+            SubSystemTarget.shield => "Shield",
+            SubSystemTarget.weapon => "Weapon",
+            _ => target.ToString()
+        };
 
         public static bool TryToggleFreeLook(out bool freeLookEnabled)
         {
@@ -389,8 +479,15 @@ namespace Sevo.Framework.Runtime
         {
             report = log;
             baseVehicleViewLockedField = AccessTools.DeclaredField(typeof(BaseVehicle), "ViewLocked");
-            var target = AccessTools.DeclaredMethod(typeof(Spaceship), "CheckPlayerViewInput", Type.EmptyTypes);
-            harmony.Patch(target, postfix: new HarmonyMethod(typeof(ShipInteractionService), nameof(AfterCheckPlayerViewInput)));
+            driveSpaceshipField = AccessTools.DeclaredField(typeof(SpaceshipDrive), "spaceship");
+
+            var viewTarget = AccessTools.DeclaredMethod(typeof(Spaceship), "CheckPlayerViewInput", Type.EmptyTypes);
+            harmony.Patch(viewTarget, postfix: new HarmonyMethod(typeof(ShipInteractionService), nameof(AfterCheckPlayerViewInput)));
+
+            var driveTarget = AccessTools.DeclaredMethod(typeof(SpaceshipDrive), nameof(SpaceshipDrive.UpdateShipTransform),
+                new[] { typeof(VehicleControlInput) });
+            harmony.Patch(driveTarget, prefix: new HarmonyMethod(typeof(ShipInteractionService), nameof(BeforeUpdateShipTransform)));
+
             installed = true;
         }
 
@@ -398,7 +495,43 @@ namespace Sevo.Framework.Runtime
         {
             installed = false;
             baseVehicleViewLockedField = null;
+            driveSpaceshipField = null;
             report = null;
+        }
+
+        private static void BeforeUpdateShipTransform(SpaceshipDrive __instance, ref VehicleControlInput input)
+        {
+            if (!installed || KeyboardFlightModals.Count == 0 || !PlayerState.InMenu || PlayerPhotoMode.IsInFreeCamera)
+                return;
+            if (driveSpaceshipField == null) return;
+
+            var ship = driveSpaceshipField.GetValue(__instance) as Spaceship;
+            if (ship == null || !ship.IsControlledByLocalPlayer) return;
+            if (ship.autoPilot != null && ship.autoPilot.CheckForAutopilotActive()) return;
+
+            bool allow = false;
+            foreach (var entry in KeyboardFlightModals.ToArray())
+            {
+                try
+                {
+                    if (entry.Value()) { allow = true; break; }
+                }
+                catch (Exception ex)
+                {
+                    report?.Invoke("KeyboardFlightModal predicate " + entry.Key + " failed: " + ex.Message);
+                }
+            }
+            if (!allow) return;
+
+            // Keep keyboard thrust, vertical/lateral strafe, Q/E roll, Boost, and Lightcruise responsive
+            // while leaving mouse pitch/yaw at 0 so the cursor can freely navigate radial menu slices.
+            input.translation = new Vector3(
+                ControlKey.MoveRightShip.GetAxis(),
+                ControlKey.MoveUpShip.GetAxis(),
+                ControlKey.MoveForwardShip.GetAxis());
+            input.orient = new Vector3(0f, 0f, 0f - ControlKey.RollAxis.GetAxis());
+            input.boostKeyDown = ControlKey.Boost.GetKeyDown;
+            input.lightCruiseKey = ControlKey.Lightcruise.GetKey;
         }
 
         private static void AfterCheckPlayerViewInput()
