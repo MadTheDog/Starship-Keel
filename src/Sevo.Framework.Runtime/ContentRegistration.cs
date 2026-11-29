@@ -221,12 +221,31 @@ namespace Sevo.Framework.Runtime
         public NativeRegistrationSession(INativeRegistry registry) { this.registry=registry ?? throw new ArgumentNullException(nameof(registry)); }
 
         public void Commit(IReadOnlyList<ContentDefinition> definitions,ContentAllocator allocator,Action<string> persistRegistry)
+            => CommitCore(definitions,allocator,persistRegistry,resolveConflicts:false,out _);
+
+        public void CommitResolvingConflicts(IReadOnlyList<ContentDefinition> definitions,ContentAllocator allocator,
+            Action<string> persistRegistry,out ConflictResolutionResult resolution)
+            => CommitCore(definitions,allocator,persistRegistry,resolveConflicts:true,out resolution);
+
+        private void CommitCore(IReadOnlyList<ContentDefinition> definitions,ContentAllocator allocator,
+            Action<string> persistRegistry,bool resolveConflicts,out ConflictResolutionResult resolution)
         {
             if(attempted || Failed) throw new InvalidOperationException("Content registration cannot be retried in this process.");
             attempted=true;
             try
             {
-                var ids=allocator.Apply(definitions.Select(definition=>new ContentRequest(definition.Key,ResourceKind.Brick,definition.Revision)));
+                var requests=definitions.Select(definition=>new ContentRequest(definition.Key,ResourceKind.Brick,definition.Revision));
+                IReadOnlyDictionary<string,int> ids;
+                if(resolveConflicts)
+                {
+                    resolution=allocator.ApplyResolvingConflicts(requests);
+                    ids=resolution.Assignments;
+                }
+                else
+                {
+                    ids=allocator.Apply(requests);
+                    resolution=new ConflictResolutionResult(ids,Array.Empty<RelocatedMapping>(),Array.Empty<DisplacedTombstone>());
+                }
                 foreach(var id in ids.Values)
                     if(id<0 || id>=registry.Capacity || registry.Read(id)!=null) throw new InvalidOperationException("Reserved native slot became occupied: "+id);
                 var snapshot=allocator.ToJson();

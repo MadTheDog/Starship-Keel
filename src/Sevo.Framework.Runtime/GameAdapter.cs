@@ -49,12 +49,17 @@ namespace Sevo.Framework.Runtime
                     StockTemplateResources.Load(brick,StockShape.HullTemplate(),legacyHull:true);
             }
         }
-        public ResourceSpace[] AllocationSpaces(NativeLimits limits)
+        public ResourceSpace[] AllocationSpaces(NativeLimits limits) => AllocationSpaces(limits, null);
+
+        public ResourceSpace[] AllocationSpaces(NativeLimits limits, IEnumerable<int>? externalOccupiedBrickIds)
         {
             int capacity=Math.Min(Table.Length,limits.SafeBrickCapacity);
             if(capacity<=2 || !BrickCollider.Datas.IsCreated || BrickCollider.Datas.Length<capacity)
                 throw new InvalidOperationException("Native collider/brick allocation capacity is unavailable.");
-            var occupied=Enumerable.Range(0,capacity).Where(id=>Table[id]!=null).ToArray();
+            var occupied=new HashSet<int>(Enumerable.Range(0,capacity).Where(id=>Table[id]!=null));
+            if(externalOccupiedBrickIds!=null)
+                foreach(var id in externalOccupiedBrickIds)
+                    if(id>=0 && id<capacity) occupied.Add(id);
             // Collision templates are retained as a distinct persistence space, never allocated by this adapter.
             return new[]
             {
