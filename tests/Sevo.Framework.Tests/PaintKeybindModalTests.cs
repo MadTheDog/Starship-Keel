@@ -46,14 +46,24 @@ static class PaintKeybindModalTests
             var modals = ContractAudit.EvaluateModalMenus(module);
             if (!modals.Available) throw new Exception("modalMenus audit must admit stock assembly: " + modals.Reason);
 
-            // Synthetic MVID change must NOT reject any of the three capabilities
+            var ship = ContractAudit.EvaluateShipInteraction(module);
+            if (!ship.Available) throw new Exception("shipInteraction audit must admit stock assembly: " + ship.Reason);
+
+            // Synthetic MVID change must NOT reject any of the four capabilities
             module.Mvid = Guid.NewGuid();
             if (!ContractAudit.EvaluatePaintTools(module).Available
                 || !ContractAudit.EvaluateKeybinds(module).Available
-                || !ContractAudit.EvaluateModalMenus(module).Available)
-                throw new Exception("Unrelated MVID change must not reject paintTools, keybinds, or modalMenus.");
-            checks += 4;
+                || !ContractAudit.EvaluateModalMenus(module).Available
+                || !ContractAudit.EvaluateShipInteraction(module).Available)
+                throw new Exception("Unrelated MVID change must not reject paintTools, keybinds, modalMenus, or shipInteraction.");
+            checks += 5;
         }
+
+        // 3b. Label cleaning for native F-menu action strings
+        if (ShipInteractionService.CleanActionLabel("[2] Request Landing Pad") != "Request Landing Pad"
+            || ShipInteractionService.CleanActionLabel("[4] <color=#E63333FF><sprite=42 tint=0.9>Force Auto-Fire</color>") != "Force Auto-Fire")
+            throw new Exception("ShipInteractionService.CleanActionLabel must strip numeric prefix and TMP rich tags.");
+        checks += 2;
 
         // 4. Synthetic dependency-break isolation checks (breaking one must reject only that capability)
         using (var module = ModuleDefinition.ReadModule(".refs/game/Assembly-CSharp.dll"))
@@ -84,8 +94,19 @@ static class PaintKeybindModalTests
             playerState.Fields.Single(f => f.Name == "menuActive").Name = "changedActiveWindow";
             if (ContractAudit.EvaluateModalMenus(module).Available)
                 throw new Exception("modalMenus audit must reject renamed PlayerState.menuActive.");
-            if (!ContractAudit.EvaluatePaintTools(module).Available || !ContractAudit.EvaluateKeybinds(module).Available)
-                throw new Exception("Breaking modalMenus must not reject unrelated paintTools or keybinds.");
+            if (!ContractAudit.EvaluatePaintTools(module).Available || !ContractAudit.EvaluateKeybinds(module).Available || !ContractAudit.EvaluateShipInteraction(module).Available)
+                throw new Exception("Breaking modalMenus must not reject unrelated paintTools, keybinds, or shipInteraction.");
+            checks += 2;
+        }
+
+        using (var module = ModuleDefinition.ReadModule(".refs/game/Assembly-CSharp.dll"))
+        {
+            var trackingData = module.GetType("UI.TrackingData");
+            trackingData.Methods.Single(m => m.Name == "BuildContextualMenu").Name = "ChangedContextualMenu";
+            if (ContractAudit.EvaluateShipInteraction(module).Available)
+                throw new Exception("shipInteraction audit must reject renamed TrackingData.BuildContextualMenu.");
+            if (!ContractAudit.EvaluatePaintTools(module).Available || !ContractAudit.EvaluateKeybinds(module).Available || !ContractAudit.EvaluateModalMenus(module).Available)
+                throw new Exception("Breaking shipInteraction must not reject unrelated paintTools, keybinds, or modalMenus.");
             checks += 2;
         }
 

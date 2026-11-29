@@ -34,3 +34,17 @@ Starship EVO stores full 24-bit RGB `Color32` paint values directly on bricks, w
 
 1. **Interactive color picker or radial palette**: Unlocks the cursor while preventing camera movement or accidental brick painting while dragging HSV controls.
 2. **Ship telemetry, blueprint utility, or simulation control panel**: Safely hosts interactive IMGUI/uGUI panels without competing with stock Escape/pause menus or other mods.
+
+## 4. Ship piloting targeting & contextual actions (`ShipInteractionService`)
+
+`ShipInteractionService` exposes reusable, contract-audited capabilities for cockpit/piloting HUD mods (`shipInteraction` audit):
+
+- **Crosshair target selection (`TryFindCrosshairTarget` / `TrySelectCrosshairTarget`)**: Scans live `HUD_TrackingWidgetResources.datas` (ships, grids, stations, wrecks, ground structures, fuel/gas clouds, ring habitats, waypoints, and warp targets) and selects the visible target closest to the player's crosshair without cycling through unrelated objects.
+- **Native ship contextual F-menu actions (`GetNativeContextualActions`)**: Calls `TrackingData.BuildContextualMenu` dynamically for the piloted ship and selected target, returning clean labels paired with invokable delegates (Hailing, Contact Station/Fuel Hub, Request Landing Pad, Request Shipyard, Request Docking, Request Parking, Undock, Cancel Landing/Docking, Autopilot, Warp, Force Auto-Fire, and mission actions).
+- **Piloting utilities & Free Look suppression**: `TryOpenHolomap`, `TryCycleSubsystemTarget`, `TryToggleFreeLook`, `TryExitSpaceshipControl`, and `RegisterFreeLookSuppressor` (cleanly keeps `PlayerState.ViewLocked` steady when a mod reuses Middle Mouse for a radial wheel or crosshair targeter).
+
+### Distinct use cases
+
+1. **Expandable ship radial wheel & 1-click crosshair targeter**: Reuses the action-wheel style while piloting to trigger F-menu actions, flight helpers, and mod-contributed cockpit actions, plus single-click target locking.
+2. **HOTAS / macro / cockpit HUD companion mod**: Binds dedicated cockpit switches or macros to "Hail Station", "Request Landing Pad", or "Lock Crosshair Target" without duplicating `HUD_TargetManager`/`TrackingData` internals.
+

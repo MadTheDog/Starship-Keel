@@ -2,7 +2,7 @@
 
 ## 0.2.4
 
-- Add reusable client services for paint tools and palettes (`PaintToolService`, `PaintColor32`, `PaintPaletteDefinition`), native Settings → Controls keybinds (`KeybindService`), and native modal menu focus ownership (`ModalMenuService`) with per-feature contract audits (`paintTools`, `keybinds`, `modalMenus`) and unit tests. See [KEEL-PAINT-AND-UI.md](docs/KEEL-PAINT-AND-UI.md).
+- Add reusable client services for paint tools and palettes (`PaintToolService`, `PaintColor32`, `PaintPaletteDefinition`), native Settings → Controls keybinds (`KeybindService`), native modal menu focus ownership (`ModalMenuService`), and ship piloting targeting & F-menu contextual actions (`ShipInteractionService`) with per-feature contract audits (`paintTools`, `keybinds`, `modalMenus`, `shipInteraction`) and unit tests. See [KEEL-PAINT-AND-UI.md](docs/KEEL-PAINT-AND-UI.md).
 - Use `AccessTools.StructFieldRefAccess` for `CrusherCommandData` and `FurnaceCommandData` slot ID fields in `MachineNativeState` so `Sevo.Framework.Runtime` builds cleanly against Steam build 26882366 / 26w48a while keeping 0.2.x compatibility.
 
 ## 0.2.3
