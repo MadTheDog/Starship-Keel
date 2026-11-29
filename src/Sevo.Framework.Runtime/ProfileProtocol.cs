@@ -215,6 +215,24 @@ namespace Sevo.Framework.Runtime
         internal void WriteAnchorState(TerrainAnchorState state)
             => AtomicWrite("terrain-anchors.bin", state.Serialize());
 
+        internal string? ReadResourceSiteState()
+        {
+            ValidateMarker();
+            var path = Child("resource-sites.json");
+            if (!File.Exists(path)) return null;
+            if (new FileInfo(path).Length > 8 * 1024 * 1024) throw new InvalidOperationException("Oversized resource site state file.");
+            var json = File.ReadAllText(path);
+            ResourceSiteStateStore.ParseDocument(json, ProfileId);
+            return json;
+        }
+
+        internal void WriteResourceSiteState(string json)
+        {
+            ValidateMarker();
+            ResourceSiteStateStore.ParseDocument(json, ProfileId);
+            AtomicWrite("resource-sites.json", Encoding.UTF8.GetBytes(json));
+        }
+
         internal FileStream AcquireGalaxyCatalogSession()
         {
             ValidateMarker();
