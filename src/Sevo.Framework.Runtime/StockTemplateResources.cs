@@ -122,14 +122,14 @@ namespace Sevo.Framework.Runtime
         }
 
         internal static bool IsSupported(Brick brick,Brick template,bool legacyHull=false,
-            StockRepeatUse repeatUse=StockRepeatUse.None,Brick? ownedRepeat=null) =>
-            TryBind(brick,template,legacyHull,repeatUse,ownedRepeat)!=null;
+            StockRepeatUse repeatUse=StockRepeatUse.None,Brick? ownedRepeat=null,bool allowCustomGeometry=false) =>
+            TryBind(brick,template,legacyHull,repeatUse,ownedRepeat,allowCustomGeometry)!=null;
 
         internal static void Load(Brick brick,Brick template,bool legacyHull=false,StockRepeatUse repeatUse=StockRepeatUse.None,
-            Brick? ownedRepeat=null,VoxelMaterial[]? visualMaterials=null)
+            Brick? ownedRepeat=null,VoxelMaterial[]? visualMaterials=null,bool allowCustomGeometry=false)
         {
             var load = loadResources ?? throw new InvalidOperationException("Stock material patch is not installed.");
-            var binding = TryBind(brick,template,legacyHull,repeatUse,ownedRepeat) ?? throw new InvalidOperationException("Managed brick does not match the loaded stock recipe.");
+            var binding = TryBind(brick,template,legacyHull,repeatUse,ownedRepeat,allowCustomGeometry) ?? throw new InvalidOperationException("Managed brick does not match the loaded stock recipe.");
             if (visualMaterials != null)
             {
                 var baked = VoxelMaterialResources.materialParamDatas;
@@ -208,20 +208,23 @@ namespace Sevo.Framework.Runtime
             return (resizeMode, (object[])recipe.Clone());
         }
 
-        private static MaterialBinding? TryBind(Brick brick,Brick template,bool legacyHull,StockRepeatUse repeatUse,Brick? ownedRepeat)
+        private static MaterialBinding? TryBind(Brick brick,Brick template,bool legacyHull,StockRepeatUse repeatUse,Brick? ownedRepeat,bool allowCustomGeometry=false)
         {
             if (!IsTemplateAvailable(template,out _,repeatUse))
                 return null;
 
             if (argsField?.GetValue(brick) is not object[] recipe
-                || resizeModeField?.GetValue(brick) is not ResizeMode resizeMode || !resizeMode.Equals(template.VoxelMesh.ResizeMode)
+                || resizeModeField?.GetValue(brick) is not ResizeMode resizeMode
+                || (!allowCustomGeometry && !resizeMode.Equals(template.VoxelMesh.ResizeMode))
+                || (allowCustomGeometry && (!(resizeMode.unit > 0f) || float.IsInfinity(resizeMode.unit)))
                 || !string.Equals(brick.nameMesh, template.nameMesh, StringComparison.Ordinal)
-                || brick.SubShapes != null || brick.IsDecal || brick.IsCollisionOff != SelectablePassThrough.IsOwned(brick)
+                || (!allowCustomGeometry && brick.SubShapes != null) || brick.IsDecal || brick.IsCollisionOff != SelectablePassThrough.IsOwned(brick)
                 || brick.colliderShape != template.colliderShape
                 || brick.isRepeatBrick!=template.isRepeatBrick || brick.hasRepeatBrick!=template.hasRepeatBrick || brick.childrenBrickID != 0
-                || !brick.boundsOverride.Equals(template.boundsOverride) || !brick.boundsCulling.Equals(template.boundsCulling)
-                || brick.isDynamicGridSize != template.isDynamicGridSize || brick.gridLevel != template.gridLevel
-                || brick.minGridSize != template.minGridSize || brick.scaleUV != template.scaleUV
+                || (!allowCustomGeometry && (!brick.boundsOverride.Equals(template.boundsOverride) || !brick.boundsCulling.Equals(template.boundsCulling)))
+                || (!allowCustomGeometry && (brick.isDynamicGridSize != template.isDynamicGridSize || brick.gridLevel != template.gridLevel
+                    || brick.minGridSize != template.minGridSize))
+                || brick.scaleUV != template.scaleUV
                 || brick.isPipeSeeThrough != template.isPipeSeeThrough || brick.isFuelSeeThrough != template.isFuelSeeThrough
                 || brick.CollisionWidth != template.CollisionWidth || brick.CollisionScaleFactor != template.CollisionScaleFactor
                 || brick.isConveyorBelt != template.isConveyorBelt)

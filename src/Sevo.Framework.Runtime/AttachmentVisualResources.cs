@@ -11,13 +11,14 @@ namespace Sevo.Framework.Runtime
 {
     internal sealed class PreparedAttachmentVisual
     {
-        internal PreparedAttachmentVisual(Mesh mesh,WeaponAttachmentVisual? paintSource,Bounds? renderEnvelope)
+        internal PreparedAttachmentVisual(Mesh mesh,WeaponAttachmentVisual? paintSource,Bounds? renderEnvelope,bool shiftToEnvelopeCenter=true)
         {
             Mesh = mesh;
             DefaultPaint = paintSource?.DefaultPaint;
             PreviewPaint = paintSource?.PreviewPaint;
             PaintRequiresCustomPalette = paintSource?.Materials != null;
             RenderEnvelope=renderEnvelope;
+            ShiftToEnvelopeCenter=shiftToEnvelopeCenter;
         }
 
         internal Mesh Mesh { get; set; }
@@ -26,6 +27,7 @@ namespace Sevo.Framework.Runtime
         internal Color32? PreviewPaint { get; }
         internal bool PaintRequiresCustomPalette { get; }
         internal Bounds? RenderEnvelope { get; }
+        internal bool ShiftToEnvelopeCenter { get; }
     }
 
     internal static class AttachmentVisualResources
@@ -36,7 +38,7 @@ namespace Sevo.Framework.Runtime
         [ThreadStatic] private static Binding? active;
         private static FieldInfo? colliderMesh;
 
-        internal static Mesh Prepare(WeaponAttachmentVisual visual,Brick template,string key,bool useCustomPalette=false,Bounds? renderEnvelope=null)
+        internal static Mesh Prepare(WeaponAttachmentVisual visual,Brick template,string key,bool useCustomPalette=false,Bounds? renderEnvelope=null,bool shiftToEnvelopeCenter=true)
         {
             var mesh = visual.Mesh;
             if (mesh == null || !mesh.isReadable || mesh.vertexCount is < 3 or > MaxVertices || mesh.subMeshCount != 1
@@ -57,10 +59,12 @@ namespace Sevo.Framework.Runtime
                 throw new InvalidOperationException("Mesh channels or per-triangle material slots are incomplete.");
 
             var bounds = template.VoxelMesh.Mesh.bounds;
-            // Section inputs are centered in authoring space. The envelope is in native render space.
-            var renderOffset = renderEnvelope?.center ?? Vector3.zero;
-            var toleratedBounds = renderEnvelope is { } bay ? new Bounds(Vector3.zero,bay.size) : bounds;
-            if(renderEnvelope==null) toleratedBounds.Expand(0.0002f);
+            // Section inputs are centered in authoring space. General block visuals are authored in brick-local space.
+            var renderOffset = renderEnvelope.HasValue && shiftToEnvelopeCenter ? renderEnvelope.Value.center : Vector3.zero;
+            var toleratedBounds = renderEnvelope is { } bay
+                ? (shiftToEnvelopeCenter ? new Bounds(Vector3.zero, bay.size) : bay)
+                : bounds;
+            if(renderEnvelope==null || !shiftToEnvelopeCenter) toleratedBounds.Expand(0.0002f);
             for (int index = 0; index < positions.Length; index++)
             {
                 var tangent = tangents[index];
@@ -139,7 +143,7 @@ namespace Sevo.Framework.Runtime
                 owned.SetColors(newColors);
                 owned.SetTriangles(indices,0,calculateBounds:false);
                 // The native collider fallback and BrickProperties both consume these bounds.
-                owned.bounds = bounds;
+                owned.bounds = renderEnvelope.HasValue && !shiftToEnvelopeCenter ? renderEnvelope.Value : bounds;
                 return owned;
             }
             catch
@@ -201,7 +205,7 @@ namespace Sevo.Framework.Runtime
         private static Mesh? SelectPreview(Mesh? native,Brick owner) =>
             active is { } binding && ReferenceEquals(binding.Brick,owner) ? null : native;
 
-        internal static void Load(Brick brick,Brick template,PreparedAttachmentVisual visual,StockRepeatUse repeatUse,Brick? ownedRepeat)
+        internal static void Load(Brick brick,Brick template,PreparedAttachmentVisual visual,StockRepeatUse repeatUse,Brick? ownedRepeat,bool allowCustomCollider=false)
         {
             if (active!=null) throw new InvalidOperationException("Managed mesh resource loads cannot be nested.");
             var mesh=visual.Mesh;
@@ -212,13 +216,14 @@ namespace Sevo.Framework.Runtime
                 brick.hasGlowPaint=false;
             }
             active = new Binding(brick,mesh);
-            try { StockTemplateResources.Load(brick,template,repeatUse:repeatUse,ownedRepeat:ownedRepeat,visualMaterials:visual.Palette); }
+            try { StockTemplateResources.Load(brick,template,repeatUse:repeatUse,ownedRepeat:ownedRepeat,visualMaterials:visual.Palette,allowCustomGeometry:allowCustomCollider); }
             finally { active = null; }
 
             if (!ReferenceEquals(brick.VoxelMesh.Mesh,mesh) || brick.VoxelMesh.MeshPreview==null
                 || ReferenceEquals(brick.VoxelMesh.MeshPreview,mesh)
-                || colliderMesh==null || !ReferenceEquals(colliderMesh.GetValue(brick.VoxelCollider),colliderMesh.GetValue(template.VoxelCollider))
-                || !brick.VoxelCollider.bounds.Equals(template.VoxelCollider.bounds))
+                || colliderMesh==null
+                || (!allowCustomCollider && (!ReferenceEquals(colliderMesh.GetValue(brick.VoxelCollider),colliderMesh.GetValue(template.VoxelCollider))
+                    || !brick.VoxelCollider.bounds.Equals(template.VoxelCollider.bounds))))
                 throw new InvalidOperationException("Native loading did not preserve the managed render and stock collider contracts.");
 
             if (visual.RenderEnvelope is { } previewBounds) brick.VoxelMesh.MeshPreview.bounds=previewBounds;

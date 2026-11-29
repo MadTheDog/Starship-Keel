@@ -31,6 +31,14 @@ Each block accepts one directly linked stock Switch or Event Gate on the same en
 
 The managed resource pass reuses baked stock materials after the normal stock pass. This preserves the native material cursor and keeps existing assigned IDs stable. Keel reports shared input and resource capabilities in `runtime-status.json`. The resource-ready report concerns resource initialization only.
 
+## Custom visuals, compound colliders, and grid/resize options
+
+Pass a `FunctionalBlockOptions` instance to `ContentRegistration.RegisterFunctionalBlock(...)` or `ContentRegistration.RegisterBlock(...)` (for ordinary non-command blocks) to opt into:
+
+- **Custom render meshes & `VoxelVisualMaterial` palettes (`BlockVisualDefinition`):** Reuses Keel's validated render mesh substitution, UV material slot encoding, expanded BC3 atlas, native Paint Tool support (`PaintMode.on`), emissive surfaces (`AlphaMode.glowDiffuse`), and automatic baked-material fallback when custom atlases are unavailable. Supply `renderEnvelope` for multi-meter silhouettes larger than the stock template's default bounds.
+- **Compound `SubShape[]` colliders (`CompoundColliderDefinition` / `CompoundColliderSubShape`):** Declare up to 16 validated stock `ColliderShapeCommon.Shape` primitives with finite positive bounds and optional `boundsOverride` / `boundsCulling`. Keel audits `Brick.SubShapes` and `VoxelItemCollider` at startup (`functionalBlockVisuals`) and verifies each primitive's geometry before resource readiness.
+- **Grid & resize bounds (`BlockGridOptions` / `BlockResizeOptions`):** Configure fixed `gridLevel` / `minGridSize` / `maxGridSize` and optional single-axis or biaxial resize bounds independently of the stock template.
+
 ## Test in an isolated profile
 
 Launch the disposable lab through a managed Uplink ticket with `SEVO_KEEL_EXPERIMENTAL_FUNCTIONAL=1`, or enable `[Experimental] EnableFunctionalBlocks` in `local.sevo.modplatform.cfg` for the lab. Either enables experimental content in that managed session. In audit mode, Keel collects declarations without assigning IDs or creating blocks.
