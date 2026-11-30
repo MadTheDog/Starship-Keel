@@ -42,7 +42,7 @@ See the [research gates](docs/KEEL-RESEARCH.md), [multi-input/output machines](d
 
 The test target is Windows x64 Mono, **Steam builds 26451593 / 26w45a and 26882366 / 26w48a**, Unity **6000.6.6f1**. Keel evaluates required methods, layouts, and lifecycle hooks at runtime. Its BepInEx plugin ID is `local.sevo.modplatform`.
 
-See the [framework API](docs/FRAMEWORK.md), [examples](samples/README.md), and [changelog](CHANGELOG.md).
+See the [0.2.4 verification results](docs/KEEL-0.2.4-VERIFICATION.md), [framework API](docs/FRAMEWORK.md), [examples](samples/README.md), and [changelog](CHANGELOG.md).
 
 For custom blocks and textures, follow the [Keel material compatibility contract](docs/KEEL-MATERIAL-COMPATIBILITY.md).
 
