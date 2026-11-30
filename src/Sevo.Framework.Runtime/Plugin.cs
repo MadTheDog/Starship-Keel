@@ -88,6 +88,7 @@ namespace Sevo.Framework.Runtime
                 CapabilityResult itemVisuals;
                 CapabilityResult tintedItemSurface;
                 CapabilityResult machineRecipes;
+                CapabilityResult multiIoMachines;
                 CapabilityResult gathering;
                 CapabilityResult fluids;
                 CapabilityResult oreGeneration;
@@ -191,6 +192,7 @@ namespace Sevo.Framework.Runtime
                     itemVisuals = ContractAudit.EvaluateItemVisuals(metadata.MainModule);
                     tintedItemSurface = ContractAudit.EvaluateTintedItemSurface(metadata.MainModule);
                     machineRecipes = ContractAudit.EvaluateMachineRecipes(metadata.MainModule);
+                    multiIoMachines = ContractAudit.EvaluateMultiIoMachines(metadata.MainModule);
                     gathering = ContractAudit.EvaluateGathering(metadata.MainModule);
                     fluids = ContractAudit.EvaluateFluids(metadata.MainModule);
                     oreGeneration = ContractAudit.EvaluateOreGeneration(metadata.MainModule);
@@ -342,6 +344,18 @@ namespace Sevo.Framework.Runtime
                     () => InstallContentHookPatches(machineRecipes,
                         patches => MachineRecipeResources.Install(patches, message => Logger.LogWarning(message)),
                         MachineRecipeResources.Disable));
+                multiIoMachines = InstallContentHook(multiIoMachines, "EnableMultiIoMachines", "MULTI_IO_MACHINES",
+                    () =>
+                    {
+                        MultiIoMachineRegistration.Install();
+                        MachineAssemblyModifierService.Install();
+                        return multiIoMachines;
+                    },
+                    () =>
+                    {
+                        MultiIoMachineRegistration.Disable();
+                        MachineAssemblyModifierService.Disable();
+                    });
                 if (gathering.Available && !items.Available)
                     gathering = new CapabilityResult(gathering.Name, false, "Requires the item registration hook.");
                 gathering = InstallContentHook(gathering, "EnableGatheringDrops", "GATHERING",
@@ -754,14 +768,14 @@ namespace Sevo.Framework.Runtime
                     stationMissions, stationServices, stationTraffic, generatedPoiLoot, surfaceSites };
                 if (!experimental && stationCapabilities.Any(capability => capability.Available))
                     status.Mode = "experimental-content-hooks";
-                if (!experimental && (wreckClaim.Available || cameraView.Available || vehicleControl.Available || waypointFlight.Available || logicOutputs.Available || navigationMarkers.Available || navigationTargets.Available || gridAttachments.Available || gridDestruction.Available || mechanismPaths.Available || gridPhysics.Available || transferLinks.Available || blockAssemblies.Available || shipyardAssemblyEligibility.Available || terrainEdits.Available || seatedPoseTargets.Available || dismountPoses.Available || gridRecovery.Available || worldSurfaceQuery.Available || contextActions.Available || inventoryViews.Available || items.Available || machineRecipes.Available || gathering.Available || recipes.Available || researchUnlockGates.Available || fluids.Available
+                if (!experimental && (wreckClaim.Available || cameraView.Available || vehicleControl.Available || waypointFlight.Available || logicOutputs.Available || navigationMarkers.Available || navigationTargets.Available || gridAttachments.Available || gridDestruction.Available || mechanismPaths.Available || gridPhysics.Available || transferLinks.Available || blockAssemblies.Available || shipyardAssemblyEligibility.Available || terrainEdits.Available || seatedPoseTargets.Available || dismountPoses.Available || gridRecovery.Available || worldSurfaceQuery.Available || contextActions.Available || inventoryViews.Available || items.Available || machineRecipes.Available || multiIoMachines.Available || gathering.Available || recipes.Available || researchUnlockGates.Available || fluids.Available
                     || oreGeneration.Available || oreScanner.Available || oreDiscovery.Available || terrainMaterials.Available
                     || bodyEnvironment.Available || atmosphereSampling.Available || terrainTextureOverrides.Available || terrainMaterialRegistration.Available || celestialLayout.Available || galaxyCatalogPublication.Available || terrainPlacement.Available || planetTerrainGeneration.Available || asteroidTerrainGeneration.Available))
                     status.Mode = "experimental-content-hooks";
                 Logger.LogInfo("Assembly diagnostic MVID="+status.AssemblyMvid+"; no identity admission gate. Mode="+status.Mode);
                 status.Capabilities=capabilities.Values.Concat(new[]{functionalCapability,functionalVisualsCapability,gateCapability,attachmentCapability,
                     visualCapability,materialCapability,paintCapability,repeatCapability,defaultPaintCapability,modularCapability,
-                    codexCapability, items, itemCodex, itemVisuals, tintedItemSurface, machineRecipes, gathering, recipes, researchUnlockGates, fluids, oreGeneration, oreScanner, oreDiscovery, terrainDepositScanner, terrainDepositNativeHighlights, terrainMaterials,
+                    codexCapability, items, itemCodex, itemVisuals, tintedItemSurface, machineRecipes, multiIoMachines, gathering, recipes, researchUnlockGates, fluids, oreGeneration, oreScanner, oreDiscovery, terrainDepositScanner, terrainDepositNativeHighlights, terrainMaterials,
                     bodyEnvironment, atmosphereSampling, atmospherePositionSampling, atmosphereObservers, terrainTextureOverrides, terrainMaterialRegistration, celestialLayout, galaxyCatalogPreview, galaxyCatalogPublication, terrainPlacement, terrainRadialPlacement, terrainAuthoredSurfacePlacement, terrainMiningDrops, planetTerrainGeneration, asteroidTerrainGeneration, storageConnectors, flushStoragePlacement, selectablePassThrough, nativeBlockVariants, contextActions, inventoryViews, worldSurfaceQuery, terrainAnchors, terrainAnchorAttachments, gridRecovery, wreckClaim, stockWreckClaim, terrainEdits, asteroidTerrainEdits, seatedPoseTargets, dismountPoses, blockAssemblies, shipyardAssemblyEligibility, machineWorkRateModifiers, transferLinks, gridPhysics, gridPointMotion, sublightControl, preparedSublightControl, unpilotedSublightControl, cameraView, mechanismPaths, connectedRails, stockRailTools, gridAttachments, gridDestruction, navigationMarkers, persistentWaypoints, persistentWaypointMap, navigationTargets, logicOutputs, vehicleControl, waypointFlight, paintTools, keybinds, modalMenus, shipInteraction})
                     .Concat(stationCapabilities)
                     .Select(result=>new StatusCapability{Name=result.Name,Available=result.Available,Reason=result.Reason}).ToArray();
