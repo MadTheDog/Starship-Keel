@@ -308,9 +308,7 @@ namespace Sevo.Framework.Runtime
                             var menu = new StringBuilder();
                             live.BuildContextualMenu(available, menu, ship);
                             var labels = menu.ToString().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                            if (menuIndex < available.Count && menuIndex < labels.Length && available[menuIndex].Method == actionMethod &&
-                                string.Equals(labels[menuIndex].Trim(), raw, StringComparison.Ordinal))
-                                available[menuIndex]();
+                            InvokeMatchingAction(menuIndex, raw, actionMethod, labels, available);
                         }
                         catch (Exception ex)
                         {
@@ -616,6 +614,15 @@ namespace Sevo.Framework.Runtime
             TargetType.landingPad => "Landing Pad",
             _ => type.ToString()
         };
+
+        internal static bool InvokeMatchingAction(int index, string label, MethodInfo method,
+            IReadOnlyList<string> labels, IReadOnlyList<Action> actions)
+        {
+            if ((uint)index >= labels.Count || (uint)index >= actions.Count || method != actions[index].Method
+                || !string.Equals(labels[index].Trim(), label, StringComparison.Ordinal)) return false;
+            actions[index]();
+            return true;
+        }
 
         internal static string CleanActionLabel(string raw)
         {

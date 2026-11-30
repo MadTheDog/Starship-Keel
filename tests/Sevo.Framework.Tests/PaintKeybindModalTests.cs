@@ -65,6 +65,18 @@ static class PaintKeybindModalTests
             throw new Exception("ShipInteractionService.CleanActionLabel must strip numeric prefix and TMP rich tags.");
         checks += 2;
 
+        int invocations = 0;
+        Action original = () => invocations++;
+        Action replacement = () => invocations += 10;
+        string[] landing = { "Request Landing Pad" };
+        if (ShipInteractionService.InvokeMatchingAction(0, landing[0], original.Method, landing, new[] { replacement })
+            || ShipInteractionService.InvokeMatchingAction(0, "Undock", original.Method, landing, new[] { original })
+            || ShipInteractionService.InvokeMatchingAction(0, landing[0], original.Method, landing, Array.Empty<Action>())
+            || !ShipInteractionService.InvokeMatchingAction(0, landing[0], original.Method, landing, new[] { original })
+            || invocations != 1)
+            throw new Exception("Changed or removed contextual actions must expire. Only a matching live action may run.");
+        checks++;
+
         // 4. Synthetic dependency-break isolation checks (breaking one must reject only that capability)
         using (var module = ModuleDefinition.ReadModule(".refs/game/Assembly-CSharp.dll"))
         {
