@@ -12,7 +12,7 @@ using Sevo.Framework.Sdk;
 
 namespace Sevo.Framework.Runtime
 {
-    [BepInPlugin(Id,"Starship Keel","0.2.3")]
+    [BepInPlugin(Id,"Starship Keel","0.2.4")]
     public sealed class Plugin : BaseUnityPlugin
     {
         public const string Id="local.sevo.modplatform";
@@ -152,6 +152,10 @@ namespace Sevo.Framework.Runtime
                 CapabilityResult terrainMiningDrops;
                 CapabilityResult planetTerrainGeneration;
                 CapabilityResult asteroidTerrainGeneration;
+                CapabilityResult paintTools;
+                CapabilityResult keybinds;
+                CapabilityResult modalMenus;
+                CapabilityResult shipInteraction;
                 using(var metadata=AssemblyDefinition.ReadAssembly(game.Location))
                 {
                     status.AssemblyMvid=metadata.MainModule.Mvid.ToString("D");
@@ -248,6 +252,10 @@ namespace Sevo.Framework.Runtime
                     terrainMiningDrops = ContractAudit.EvaluateTerrainMiningDrops(metadata.MainModule);
                     planetTerrainGeneration = ContractAudit.EvaluatePlanetTerrainGeneration(metadata.MainModule);
                     asteroidTerrainGeneration = ContractAudit.EvaluateAsteroidTerrainGeneration(metadata.MainModule);
+                    paintTools = ContractAudit.EvaluatePaintTools(metadata.MainModule);
+                    keybinds = ContractAudit.EvaluateKeybinds(metadata.MainModule);
+                    modalMenus = ContractAudit.EvaluateModalMenus(metadata.MainModule);
+                    shipInteraction = ContractAudit.EvaluateShipInteraction(metadata.MainModule);
                     if(attachmentCapability.Available && !FunctionalStockTemplate.DiscoverReceiverTemplates(metadata.MainModule))
                         attachmentCapability=new CapabilityResult(attachmentCapability.Name,false,"No native side-slot receiver layout was found.");
                 }
@@ -710,6 +718,26 @@ namespace Sevo.Framework.Runtime
                     return wreckClaim;
                 }, WreckClaimService.Disable);
                 var stockWreckClaim = InstallStockWreckProtection(stockWreckSourceInputs, wreckClaim);
+                paintTools = InstallClientService(paintTools,
+                    () => InstallContentHookPatches(paintTools,
+                        patches => PaintToolService.Install(patches, message => Logger.LogWarning(message)),
+                        PaintToolService.Disable));
+                keybinds = InstallClientService(keybinds, () =>
+                {
+                    KeybindService.Enable(message => Logger.LogWarning(message));
+                    return keybinds;
+                }, KeybindService.Disable);
+                modalMenus = InstallClientService(modalMenus, () =>
+                {
+                    ModalMenuService.Enable(transform, message => Logger.LogWarning(message));
+                    return ModalMenuService.IsAvailable
+                        ? modalMenus
+                        : new CapabilityResult(modalMenus.Name, false, "Native PlayerState.menuActive field could not be bound at runtime.");
+                }, ModalMenuService.Disable);
+                shipInteraction = InstallClientService(shipInteraction,
+                    () => InstallContentHookPatches(shipInteraction,
+                        patches => ShipInteractionService.Install(patches, message => Logger.LogWarning(message)),
+                        ShipInteractionService.Disable));
                 var stationCapabilities = new[] { stationBuyOffers, stationStock, orbitalPoints, modFactions,
                     stationMissions, stationServices, stationTraffic, generatedPoiLoot, surfaceSites };
                 if (!experimental && stationCapabilities.Any(capability => capability.Available))
@@ -722,7 +750,7 @@ namespace Sevo.Framework.Runtime
                 status.Capabilities=capabilities.Values.Concat(new[]{functionalCapability,gateCapability,attachmentCapability,
                     visualCapability,materialCapability,paintCapability,repeatCapability,defaultPaintCapability,modularCapability,
                     codexCapability, items, itemCodex, itemVisuals, tintedItemSurface, machineRecipes, gathering, recipes, fluids, oreGeneration, oreScanner, oreDiscovery, terrainDepositScanner, terrainDepositNativeHighlights, terrainMaterials,
-                    bodyEnvironment, atmosphereSampling, atmospherePositionSampling, atmosphereObservers, terrainTextureOverrides, terrainMaterialRegistration, celestialLayout, galaxyCatalogPreview, galaxyCatalogPublication, terrainPlacement, terrainRadialPlacement, terrainAuthoredSurfacePlacement, terrainMiningDrops, planetTerrainGeneration, asteroidTerrainGeneration, storageConnectors, flushStoragePlacement, selectablePassThrough, nativeBlockVariants, contextActions, inventoryViews, worldSurfaceQuery, terrainAnchors, terrainAnchorAttachments, gridRecovery, wreckClaim, stockWreckClaim, terrainEdits, asteroidTerrainEdits, seatedPoseTargets, dismountPoses, blockAssemblies, shipyardAssemblyEligibility, machineWorkRateModifiers, transferLinks, gridPhysics, gridPointMotion, sublightControl, preparedSublightControl, unpilotedSublightControl, cameraView, mechanismPaths, connectedRails, stockRailTools, gridAttachments, gridDestruction, navigationMarkers, persistentWaypoints, persistentWaypointMap, navigationTargets, logicOutputs, vehicleControl, waypointFlight})
+                    bodyEnvironment, atmosphereSampling, atmospherePositionSampling, atmosphereObservers, terrainTextureOverrides, terrainMaterialRegistration, celestialLayout, galaxyCatalogPreview, galaxyCatalogPublication, terrainPlacement, terrainRadialPlacement, terrainAuthoredSurfacePlacement, terrainMiningDrops, planetTerrainGeneration, asteroidTerrainGeneration, storageConnectors, flushStoragePlacement, selectablePassThrough, nativeBlockVariants, contextActions, inventoryViews, worldSurfaceQuery, terrainAnchors, terrainAnchorAttachments, gridRecovery, wreckClaim, stockWreckClaim, terrainEdits, asteroidTerrainEdits, seatedPoseTargets, dismountPoses, blockAssemblies, shipyardAssemblyEligibility, machineWorkRateModifiers, transferLinks, gridPhysics, gridPointMotion, sublightControl, preparedSublightControl, unpilotedSublightControl, cameraView, mechanismPaths, connectedRails, stockRailTools, gridAttachments, gridDestruction, navigationMarkers, persistentWaypoints, persistentWaypointMap, navigationTargets, logicOutputs, vehicleControl, waypointFlight, paintTools, keybinds, modalMenus, shipInteraction})
                     .Concat(stationCapabilities)
                     .Select(result=>new StatusCapability{Name=result.Name,Available=result.Available,Reason=result.Reason}).ToArray();
                 Logger.LogInfo(functionalCapability.Name+": "+functionalCapability.Reason);
@@ -813,6 +841,25 @@ namespace Sevo.Framework.Runtime
                 Logger.LogWarning(capability + ": stock source protection failed: " + exception.Message);
                 return new CapabilityResult(capability, false, "Stock source protection failed: " + exception.Message);
             }
+        }
+
+        private CapabilityResult InstallClientService(CapabilityResult capability, Func<CapabilityResult> install, Action? stop = null)
+        {
+            var result = capability;
+            if (capability.Available)
+            {
+                try
+                {
+                    result = install();
+                    if (result.Available && stop != null) contentHookStops.Add(stop);
+                }
+                catch (Exception exception)
+                {
+                    result = new CapabilityResult(capability.Name, false, "Service installation failed. " + exception.Message);
+                }
+            }
+            Logger.LogInfo(result.Name + ": " + result.Reason);
+            return result;
         }
 
         private CapabilityResult InstallContentHook(CapabilityResult capability, string setting, string flag,

@@ -15,7 +15,7 @@ ContentRegistration.Register("example.alpha", "hull", 1,
 
 The durable identity is `example.alpha:hull`, independent of its display name. The runtime supplies the numeric ID. Content revision1 is an explicit contract; changing it requires migration support, not a silent reassignment. Late or duplicate declarations reject.
 
-Keel 0.1.0 supports stock hull definitions. Keel 0.1.2 adds [functional blocks](KEEL-FUNCTIONAL.md) with mod-selected templates, placement callbacks, and sustained logic input. Keel 0.1.4 adds [weapon attachment slots](KEEL-WEAPON-ATTACHMENTS.md) and custom addon meshes within the stock placement contract. Keel 0.1.5 adds custom material palettes, native paint settings, receiver host and modular repeat visuals, and Codex category choice. Mods own their block definitions, assets, and gameplay.
+Keel 0.1.0 supports stock hull definitions. Keel 0.1.2 adds [functional blocks](KEEL-FUNCTIONAL.md) with mod-selected templates, placement callbacks, and sustained logic input. Keel 0.1.4 adds [weapon attachment slots](KEEL-WEAPON-ATTACHMENTS.md) and custom addon meshes within the stock placement contract. Keel 0.1.5 adds custom material palettes, native paint settings, receiver host and modular repeat visuals, and Codex category choice. Keel 0.2.4 adds reusable [paint tool/palette, native keybind, and modal menu services](KEEL-PAINT-AND-UI.md). Mods own their block definitions, assets, and gameplay.
 
 ## Experimental content hooks in 0.1.6
 

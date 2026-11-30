@@ -34,6 +34,8 @@ The release also includes [native block variants](docs/KEEL-NATIVE-BLOCK-VARIANT
 
 Keel 0.2.3 adds experimental [station and generated site hooks](docs/KEEL-STATION-CONTENT.md) for markets, kiosks, services, patrol pools, orbital POIs, terrain buildings, loot, missions, and factions in managed solo profiles.
 
+Keel 0.2.4 adds reusable client services for [paint tools and palettes, native Settings → Controls keybinds, and native modal menu ownership](docs/KEEL-PAINT-AND-UI.md).
+
 See the experimental [grid attachment requests](docs/KEEL-GRID-ATTACHMENTS.md), [grid destruction notifications](docs/KEEL-GRID-DESTRUCTION.md), [navigation and vehicle assistance](docs/KEEL-NAVIGATION.md), [sublight control leases](docs/KEEL-SUBLIGHT-CONTROL.md), [camera follow leases](docs/KEEL-CAMERA-VIEW.md), [logic outputs](docs/KEEL-LOGIC-OUTPUTS.md), and the separate [HoverRail guide sample](samples/Example.HoverRailGuide/README.md).
 
 The test target is Windows x64 Mono, **Steam build 26451593 / 26w45a**, Unity **6000.6.6f1**. Keel evaluates required methods, layouts, and lifecycle hooks at runtime. Its BepInEx plugin ID is `local.sevo.modplatform`.
