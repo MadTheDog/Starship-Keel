@@ -39,6 +39,7 @@ namespace Sevo.Framework.Runtime
         private NativeRegistrationSession? registration;
         private NativeLimits? limits;
         private bool experimental;
+        private bool resolveBrickIdConflicts = true;
         private bool resourceChecksPassed;
         private bool applicationQuitting;
 
@@ -54,6 +55,9 @@ namespace Sevo.Framework.Runtime
                     "Allow validated functional commands in a managed disposable solo profile.").Value
                     || Environment.GetEnvironmentVariable("SEVO_KEEL_EXPERIMENTAL_FUNCTIONAL")=="1";
                 requested|=functionalRequested;
+                resolveBrickIdConflicts=Config.Bind("Experimental","ResolveOccupiedBrickIdConflicts",true,
+                    "Relocate managed brick IDs whose persisted slots became occupied by another mod instead of dropping all managed blocks.").Value
+                    && Environment.GetEnvironmentVariable("SEVO_KEEL_RESOLVE_BRICK_ID_CONFLICTS")!="0";
                 string? directory=Environment.GetEnvironmentVariable("SEVO_PLATFORM_STATE_DIR");
                 string? nonce=Environment.GetEnvironmentVariable("SEVO_PLATFORM_SESSION");
                 if(!string.IsNullOrWhiteSpace(directory))
@@ -791,7 +795,7 @@ namespace Sevo.Framework.Runtime
                 adapter=new GameAdapter();
                 harmony=new Harmony(Id);
                 if(experimental) StockTemplateResources.Install(harmony,game);
-                Patch(game,"VoxelEngine.Brick","LoadAllResourcesRuntime",nameof(BeforeBricks),nameof(AfterBricks),nameof(NativeFinalizer));
+                Patch(game,"VoxelEngine.Brick","LoadAllResourcesRuntime",nameof(BeforeBricks),nameof(AfterBricks),nameof(NativeFinalizer),postfixPriority:Priority.Last);
                 Patch(game,"Manager.GameResourcesManager","OnGameReload",nameof(BeforeReload),null,nameof(NativeFinalizer));
                 Patch(game,"Manager.GameResourcesManager","OnResourceLoaded",nameof(BeforeReady),nameof(AfterReady),nameof(NativeFinalizer));
                 Patch(game,"Manager.GameResourcesManager","ReleaseResources",nameof(BeforeRelease),null,null);
@@ -1108,12 +1112,18 @@ namespace Sevo.Framework.Runtime
             }
         }
         private bool Available(string name)=>capabilities.TryGetValue(name,out var result) && result.Available;
-        private void Patch(Assembly game,string typeName,string methodName,string? prefix,string? postfix,string? finalizer)
+        private void Patch(Assembly game,string typeName,string methodName,string? prefix,string? postfix,string? finalizer,int? postfixPriority=null)
         {
             var type=game.GetType(typeName,false) ?? throw new InvalidOperationException("Missing patch type: "+typeName);
             var method=AccessTools.Method(type,methodName,Type.EmptyTypes) ?? throw new InvalidOperationException("Missing patch method: "+typeName+"."+methodName);
-            HarmonyMethod? Hook(string? name)=>name==null ? null : new HarmonyMethod(typeof(Plugin).GetMethod(name,BindingFlags.Static|BindingFlags.NonPublic));
-            harmony!.Patch(method,Hook(prefix),Hook(postfix),null,Hook(finalizer),null);
+            HarmonyMethod? Hook(string? name,int? priority=null)
+            {
+                if(name==null) return null;
+                var hook=new HarmonyMethod(typeof(Plugin).GetMethod(name,BindingFlags.Static|BindingFlags.NonPublic));
+                if(priority.HasValue) hook.priority=priority.Value;
+                return hook;
+            }
+            harmony!.Patch(method,Hook(prefix),Hook(postfix,postfixPriority),null,Hook(finalizer),null);
         }
         private void Publish()
         {
@@ -1209,11 +1219,25 @@ namespace Sevo.Framework.Runtime
                 }
                 else Logger.LogWarning("Skipped "+definition.Key+": "+failure);
             }
-            var spaces=adapter!.AllocationSpaces(limits!);
+            var externalFixedIds=FixedBrickIdDiscovery.Discover(Paths.PluginPath,limits!.SafeBrickCapacity,message=>Logger.LogWarning(message));
+            if(externalFixedIds.Length>0)
+                Logger.LogInfo("Reserved "+externalFixedIds.Length+" externally declared fixed brick ID(s) from installed mod manifests: "+string.Join(", ",externalFixedIds));
+            var spaces=adapter!.AllocationSpaces(limits!,externalFixedIds);
             var saved=profile!.ReadRegistry();
             var allocator=saved==null ? new ContentAllocator(spaces,profile.ProfileId) : ContentAllocator.FromJson(saved,spaces);
             registration=new NativeRegistrationSession(adapter);
-            registration.Commit(admitted,allocator,profile.WriteRegistry);
+            if(resolveBrickIdConflicts)
+            {
+                registration.CommitResolvingConflicts(admitted,allocator,profile.WriteRegistry,out var resolution);
+                foreach(var moved in resolution.Relocated)
+                    Logger.LogWarning("Relocated conflicting managed brick '"+moved.Key+"' from occupied ID "+moved.PreviousId+" to free ID "+moved.NewId+".");
+                foreach(var removed in resolution.DisplacedTombstones)
+                    Logger.LogWarning("Cleared displaced inactive brick reservation '"+removed.Key+"' (previous ID "+removed.PreviousId+" is now occupied externally).");
+            }
+            else
+            {
+                registration.Commit(admitted,allocator,profile.WriteRegistry);
+            }
             var paintReport=status.Capabilities.Single(value=>value.Name=="attachmentPaint");
             var materialFailure=attachmentMaterials.Commit(paintReport.Available,message=>Logger.LogWarning(message));
             if(materialFailure!=null)

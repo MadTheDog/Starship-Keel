@@ -342,6 +342,7 @@ try {
 } finally { Directory.Delete(temp,true); }
 checks += ExpandedTests.Run();
 checks += RegistrationTests.Run();
+checks += BrickIdConflictTests.Run();
 checks += FunctionalLifetimeTests.Run();
 checks += AttachmentMaterialAuditTests.Run();
 checks += MaterialBindingTests.Run();
