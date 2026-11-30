@@ -32,6 +32,16 @@ namespace Sevo.Framework.Runtime
                 if (!isAvailable.HasBody || !isUnlocked.HasBody)
                     throw new InvalidOperationException("Native research method bodies are unavailable.");
 
+                if (!HasManagedSaveIdentity(module) || !HasMachineCargoPort(module) || Method(module, "SaveManager", "ResetGame", true, "System.Void") == null
+                    || Method(module, "VoxelEngine.ActionBuild", "CanBuild", false, "System.Boolean") == null
+                    || module.GetType("VoxelEngine.ActionBuild")?.Fields.Any(f => f.Name == "brick" && !f.IsStatic && f.FieldType.FullName == "VoxelEngine.Brick") != true
+                    || !Field(module, "VoxelEngine.Brick", "brickID", "System.Int32", false)
+                    || !Field(module, "VoxelEngine.CraftingSchematic", "Index", "VoxelEngine.CraftingSchematic[]", true)
+                    || !Field(module, "VoxelEngine.CraftingSchematic", "id", "System.Int32", false)
+                    || !Field(module, "VoxelEngine.CraftingSchematic", "output", "VoxelEngine.CraftingElement", false)
+                    || !Field(module, "VoxelEngine.CraftingElement", "id", "System.Int32", false)
+                    || !Field(module, "VoxelEngine.CraftingElement", "itemType", "Game.WorldItemType", false))
+                    throw new InvalidOperationException("Research save lifecycle or schematic output identity changed.");
                 var body = isAvailable.Body.Instructions;
                 bool checksGameMode = body.Any(ins => (ins.OpCode.Code == Code.Call || ins.OpCode.Code == Code.Callvirt)
                     && ins.Operand is MethodReference mr && mr.FullName == gameMode.FullName);

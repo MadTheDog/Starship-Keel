@@ -115,6 +115,10 @@ internal static class ResearchUnlockTests
             && restoredSnap.CompletedLevel == 1 && restoredSnap.DeliveredCounts["example.tech:pack-blue"] == 1,
             "durable JSON round-trip preserves unlocked levels and partial delivery counts");
 
+        var incompatible = json.Replace("\"completedLevel\":1", "\"completedLevel\":999");
+        Reject(() => restored.LoadFromJson(incompatible), "incompatible saved level rejected");
+        Check(restored.SaveToJson() == json, "invalid state leaves existing progress intact");
+
         // Wrong lineage rejected.
         var wrongLineage = new ResearchGraph(Guid.NewGuid());
         Reject(() => wrongLineage.LoadFromJson(json), "mismatched lineage research JSON rejected");
@@ -139,10 +143,11 @@ internal static class ResearchUnlockTests
             File.WriteAllText(Path.Combine(stateDir, "sevo-runtime-profile.json"),
                 "{\"schemaVersion\":1,\"profileId\":\"" + lineage.ToString("D") + "\",\"gameDirectory\":\"" + temp.Replace("\\", "\\\\") + "\"}");
             var session = ProfileProtocol.Open(stateDir, temp, "research-nonce");
-            Check(session.ReadResearchState() == null, "fresh profile has no research state file");
-            session.WriteResearchState(json);
-            Check(session.ReadResearchState() == json, "profile persists and reloads research-state.json atomically");
-            Reject(() => session.WriteResearchState(new ResearchGraph(Guid.NewGuid()).SaveToJson()),
+            Check(session.ReadResearchState(lineage.ToString("D")) == null, "fresh profile has no research state file");
+            session.WriteResearchState(lineage.ToString("D"), json);
+            Check(session.ReadResearchState(lineage.ToString("D")) == json, "profile persists and reloads research-state.json atomically");
+            Check(session.ReadResearchState(Guid.NewGuid().ToString("D")) == null, "characters have independent research state");
+            Reject(() => session.WriteResearchState(lineage.ToString("D"), new ResearchGraph(Guid.NewGuid()).SaveToJson()),
                 "profile rejects research state with another lineage");
         }
         finally { Directory.Delete(temp, true); }

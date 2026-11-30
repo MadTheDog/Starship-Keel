@@ -27,6 +27,7 @@ namespace Sevo.Framework.Runtime
         {
             handle = null;
             if (assembly == null) throw new ArgumentNullException(nameof(assembly));
+            if (modifiers.WorkRateMultiplier == 0f) throw new ArgumentException("Use MachineAssemblyModifiers.Default for unmodified axes.", nameof(modifiers));
             if (!enabled || !assembly.TryGetController(out var controller) || !assembly.IsComplete())
                 return false;
 

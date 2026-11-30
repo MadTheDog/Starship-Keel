@@ -72,7 +72,7 @@ namespace Sevo.Framework.Runtime
     }
 
     /// <summary>Native command implementation constructed by the game. Register through ContentRegistration.</summary>
-    public class KeelFunctionalCommand : Command, ICommandOnEntityInitializedCallback, IFunctionalCommand
+    public partial class KeelFunctionalCommand : Command, ICommandOnEntityInitializedCallback, IFunctionalCommand
     {
         internal static bool Enabled { get; set; }
         private FunctionalCommandState FunctionalState { get; }

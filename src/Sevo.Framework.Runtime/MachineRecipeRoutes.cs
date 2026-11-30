@@ -64,19 +64,27 @@ namespace Sevo.Framework.Runtime
                 OwnedRoutes[key] = routes;
             }
             routes.Frame = Time.frameCount;
-            if (!TryReadStorage(machine, context, out var storage) || !ReadRequests(storage, context, out var existing))
+            if (TryReadStorage(machine, context, out var storage))
+                ReconcileStorageRoutes(storage, wanted, context, routes.Requests);
+            if (routes.Requests.Count == 0) OwnedRoutes.Remove(key);
+        }
+
+        internal static void ReconcileStorageRoutes(StorageContainerData storage, IReadOnlyList<ItemRequestData> wanted,
+            StorageContext context, Dictionary<int, ItemRequestData> owned)
+        {
+            if (!ReadRequests(storage, context, out var existing))
                 return;
 
-            foreach (var old in routes.Requests.ToArray())
+            foreach (var old in owned.ToArray())
             {
                 if (!existing.TryGetValue(old.Key, out var current) || !IsSameRoute(current, old.Value))
                 {
-                    routes.Requests.Remove(old.Key);
+                    owned.Remove(old.Key);
                     continue;
                 }
                 if (wanted.Any(request => IsSameRoute(current, request))) continue;
                 StorageCommon.RemoveRequest(storage.id, old.Key, context);
-                routes.Requests.Remove(old.Key);
+                owned.Remove(old.Key);
                 existing.Remove(old.Key);
             }
             foreach (var request in wanted)
@@ -87,7 +95,7 @@ namespace Sevo.Framework.Runtime
                 var match = existing.FirstOrDefault(pair => IsSameRoute(pair.Value, request));
                 if (match.Key != 0)
                 {
-                    if (routes.Requests.ContainsKey(match.Key) && match.Value.quantity != request.quantity)
+                    if (owned.ContainsKey(match.Key) && match.Value.quantity != request.quantity)
                     {
                         var updated = match.Value;
                         updated.quantity = request.quantity;
@@ -100,10 +108,9 @@ namespace Sevo.Framework.Runtime
                 entry.nextElementId = mutable.requestId;
                 mutable.requestId = context.AllocateRequest(entry, Operation);
                 context.SetStorageData(mutable, storage.id, Operation);
-                routes.Requests.Add(mutable.requestId, entry);
+                owned.Add(mutable.requestId, entry);
                 existing.Add(mutable.requestId, entry);
             }
-            if (routes.Requests.Count == 0) OwnedRoutes.Remove(key);
         }
 
         private static bool ReadRequests(StorageContainerData storage, StorageContext context,

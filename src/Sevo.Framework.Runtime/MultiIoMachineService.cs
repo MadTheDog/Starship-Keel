@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using HarmonyLib;
 using Sevo.Framework.Sdk;
 using VoxelEngine;
 
@@ -16,6 +17,7 @@ namespace Sevo.Framework.Runtime
             new Dictionary<string, MultiIoMachineRecipe>(StringComparer.Ordinal);
         private static bool sealedCatalog;
         private static bool enabled;
+        private static Harmony? pendingPatches;
 
         public static bool IsAvailable => enabled;
 
@@ -49,6 +51,15 @@ namespace Sevo.Framework.Runtime
         public static MachineProcessRunner CreateRunner(string machineClassKey)
             => new MachineProcessRunner(GetRecipesForClass(machineClassKey));
 
+        /// <summary>Return a runner whose snapshot travels in this Keel functional command's native save payload.</summary>
+        public static MachineProcessRunner BindFunctionalMachine(FunctionalBlockContext context, string machineClassKey)
+        {
+            if (!enabled || context == null || !context.TryGetPlacement(out var placement)
+                || placement.Command is not KeelFunctionalCommand command)
+                throw new InvalidOperationException("A live Keel functional machine placement is required.");
+            return command.BindMachine(machineClassKey);
+        }
+
         /// <summary>
         /// Checks whether the parent grid for <paramref name="placement"/> currently has live, unstalled system power.
         /// Safe to call on the game thread when native containers are unlocked.
@@ -56,6 +67,8 @@ namespace Sevo.Framework.Runtime
         public static bool IsGridPoweredAndUnstalled(BrickCoord placement)
         {
             if (!enabled || !placement.IsValid || !BlockAssemblyProvider.CanRead) return false;
+            var grid = placement.entity;
+            if (!BlockAssemblyProvider.CanReadGrid(grid) || !BlockAssemblyProvider.TryRead(grid, placement, out _)) return false;
             var entityIndex = placement.entityID.indexID;
             var systems = EntitySystemResources.datas;
             if (entityIndex <= 0 || !systems.IsCreated || entityIndex >= systems.Length) return false;
@@ -71,16 +84,48 @@ namespace Sevo.Framework.Runtime
             IMachineProcessPort port, float deltaSeconds, string? selectedRecipeKey = null)
         {
             if (runner == null) throw new ArgumentNullException(nameof(runner));
+            if (port is NativeMachinePort native && !native.BelongsTo(placement))
+                throw new ArgumentException("Native machine storage belongs to another controller.", nameof(port));
+            if (!IsGridPoweredAndUnstalled(placement))
+                return new MachineProcessTickResult(MachineProcessState.PausedNoPower, runner.ActiveRecipeKey, runner.Progress, 0f, 0f);
             var modifiers = MachineAssemblyModifierService.GetEffectiveModifiers(placement);
-            return runner.Tick(port, deltaSeconds, modifiers, selectedRecipeKey);
+            var result = runner.Tick(port, deltaSeconds, modifiers, selectedRecipeKey);
+            if (result.WorkSeconds > 0f)
+            {
+                var systems = EntitySystemResources.datas;
+                int index = placement.entityID.indexID;
+                var system = systems[index];
+                system.powerConsumedFromJobs += result.EffectivePowerWatts * result.WorkSeconds;
+                system.heatProducedFromJobs += result.EffectiveHeatWatts * result.WorkSeconds;
+                systems[index] = system;
+            }
+            return result;
         }
 
-        internal static void Install()
+        /// <summary>Assign explicit input/output cargo and fluid tanks to a participating stock machine.</summary>
+        public static bool TryBindStockPort(BrickCoord placement, NativeMachinePort port)
+            => port != null && StockMultiIoMachines.BindPort(placement, port);
+
+        internal static void Install(Harmony patches) => pendingPatches = patches;
+
+        internal static void Activate()
         {
+            var patches = pendingPatches;
+            if (patches == null) return;
+            pendingPatches = null;
             lock (Gate) sealedCatalog = true;
             enabled = true;
+            // A stock-command detour can fail independently of an explicitly bound native port.
+            try { StockMultiIoMachines.Install(); }
+            catch (Exception ex) { UnityEngine.Debug.LogWarning("Stock multi-I/O machine installation failed: " + ex); }
         }
 
-        internal static void Disable() => enabled = false;
+        internal static void Disable()
+        {
+            pendingPatches = null;
+            enabled = false;
+            StockMultiIoMachines.Disable();
+            MachineAssemblyModifierService.Disable();
+        }
     }
 }

@@ -215,41 +215,63 @@ namespace Sevo.Framework.Runtime
         internal void WriteAnchorState(TerrainAnchorState state)
             => AtomicWrite("terrain-anchors.bin", state.Serialize());
 
-        internal string? ReadResearchState()
+        internal string? ReadResearchState(string lineage)
         {
-            ValidateMarker();
-            var path = Child("research-state.json");
-            if (!File.Exists(path)) return null;
-            if (new FileInfo(path).Length > 4 * 1024 * 1024) throw new InvalidOperationException("Oversized research state file.");
-            var json = File.ReadAllText(path);
-            ResearchGraph.ParseState(json, ProfileId);
+            var json = ReadSaveState("research-state", lineage, 4 * 1024 * 1024);
+            if (json != null) ResearchGraph.ParseState(json, Guid.Parse(lineage));
             return json;
         }
 
-        internal void WriteResearchState(string json)
+        internal void WriteResearchState(string lineage, string json)
         {
-            ValidateMarker();
-            ResearchGraph.ParseState(json, ProfileId);
-            AtomicWrite("research-state.json", Encoding.UTF8.GetBytes(json));
+            ResearchGraph.ParseState(json, Guid.Parse(lineage));
+            WriteSaveState("research-state", lineage, json);
         }
 
-        internal string? ReadResourceSiteState()
+        internal bool TryGetSaveLineage(out string lineage)
+        {
+            lineage = "";
+            if (!NavigationWorld.CanRead || World.PlanetarySystem.InSystemTransition || Manager.Save.PlayerSave_mp.Load_Legacy
+                || SaveManager.playerSave is not { seed: > 0 } save || string.IsNullOrWhiteSpace(SaveManager.CharacterName))
+                return false;
+            lineage = SaveLineage(ProfileId, save.seed, SaveManager.CharacterName);
+            return true;
+        }
+
+        internal static string SaveLineage(Guid profile, ulong worldSeed, string character)
+        {
+            using var sha = System.Security.Cryptography.SHA256.Create();
+            string identity = profile.ToString("D") + "/" + worldSeed.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/" + character;
+            var hash = sha.ComputeHash(Encoding.UTF8.GetBytes(identity));
+            return new Guid(hash.AsSpan(0, 16)).ToString("D");
+        }
+
+        private static string SaveStateName(string prefix, string lineage)
+        {
+            if (prefix.Length == 0 || prefix.Any(c => (c < 'a' || c > 'z') && c != '-'))
+                throw new ArgumentException("Invalid save state prefix.", nameof(prefix));
+            return prefix + "-" + Guid.ParseExact(lineage, "D").ToString("N");
+        }
+
+        internal FileStream AcquireSaveState(string prefix, string lineage)
         {
             ValidateMarker();
-            var path = Child("resource-sites.json");
+            return new FileStream(Child(SaveStateName(prefix, lineage) + ".lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        }
+
+        internal string? ReadSaveState(string prefix, string lineage, int maxBytes)
+        {
+            ValidateMarker();
+            var path = Child(SaveStateName(prefix, lineage) + ".json");
             if (!File.Exists(path)) return null;
-            if (new FileInfo(path).Length > 8 * 1024 * 1024) throw new InvalidOperationException("Oversized resource site state file.");
-            var json = File.ReadAllText(path);
-            ResourceSiteStateStore.ParseDocument(json, ProfileId);
-            return json;
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (file.Length > maxBytes) throw new InvalidOperationException("Oversized " + prefix + " save state.");
+            using var reader = new StreamReader(file, Encoding.UTF8);
+            return reader.ReadToEnd();
         }
 
-        internal void WriteResourceSiteState(string json)
-        {
-            ValidateMarker();
-            ResourceSiteStateStore.ParseDocument(json, ProfileId);
-            AtomicWrite("resource-sites.json", Encoding.UTF8.GetBytes(json));
-        }
+        internal void WriteSaveState(string prefix, string lineage, string json)
+            => AtomicWrite(SaveStateName(prefix, lineage) + ".json", Encoding.UTF8.GetBytes(json));
 
         internal FileStream AcquireGalaxyCatalogSession()
         {

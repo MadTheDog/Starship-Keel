@@ -108,7 +108,7 @@ namespace Sevo.Framework.Sdk
                 throw new ArgumentOutOfRangeException(nameof(gatedStockSchematicIds), "Stock schematic IDs must be positive.");
 
             var bricks = (gatedBrickKeys ?? Array.Empty<string>()).Distinct(StringComparer.Ordinal).ToArray();
-            foreach (var b in bricks) ContentAllocator.ValidateKey(b);
+            foreach (var b in bricks) ResearchRequirement.ValidateItemKey(b);
 
             DisplayName = displayName;
             Description = description ?? "";
@@ -222,7 +222,7 @@ namespace Sevo.Framework.Sdk
     public sealed class ResearchGraph
     {
         private readonly Dictionary<string, ResearchNodeDefinition> nodes = new Dictionary<string, ResearchNodeDefinition>(StringComparer.Ordinal);
-        private readonly Dictionary<string, NodeProgress> progress = new Dictionary<string, NodeProgress>(StringComparer.Ordinal);
+        private Dictionary<string, NodeProgress> progress = new Dictionary<string, NodeProgress>(StringComparer.Ordinal);
         private readonly Dictionary<string, List<string>> nodesBySchematicKey = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         private readonly Dictionary<int, List<string>> nodesByStockSchematicId = new Dictionary<int, List<string>>();
         private readonly Dictionary<string, List<string>> nodesByBrickKey = new Dictionary<string, List<string>>(StringComparer.Ordinal);
@@ -408,25 +408,30 @@ namespace Sevo.Framework.Sdk
         public void LoadFromJson(string json)
         {
             var state = ParseState(json, Lineage);
-            progress.Clear();
+            var restored = new Dictionary<string, NodeProgress>(StringComparer.Ordinal);
             foreach (var record in state.Nodes)
             {
+                if (record == null || record.Delivered == null) throw new InvalidOperationException("Missing research record.");
                 ContentAllocator.ValidateKey(record.Key);
                 if (record.CompletedLevel < 0 || record.CompletedLevel > 1000)
                     throw new InvalidOperationException("Invalid research completedLevel for " + record.Key);
                 var entry = new NodeProgress { CompletedLevel = record.CompletedLevel };
-                if (record.Delivered != null)
+                if (nodes.TryGetValue(record.Key, out var known) && record.CompletedLevel > known.MaxLevel)
+                    throw new InvalidOperationException("Saved research level exceeds declared maximum.");
                 {
                     foreach (var d in record.Delivered)
                     {
                         if (d == null || d.Count < 0)
                             throw new InvalidOperationException("Invalid research delivery record for " + record.Key);
                         ResearchRequirement.ValidateItemKey(d.ItemKey);
-                        entry.Delivered[d.ItemKey] = d.Count;
+                        if (known != null && !known.Requirements.Any(r => r.ItemKey == d.ItemKey && d.Count <= r.Quantity))
+                            throw new InvalidOperationException("Saved delivery is incompatible with research requirements.");
+                        if (!entry.Delivered.TryAdd(d.ItemKey, d.Count)) throw new InvalidOperationException("Duplicate research delivery.");
                     }
                 }
-                progress[record.Key] = entry;
+                if (!restored.TryAdd(record.Key, entry)) throw new InvalidOperationException("Duplicate saved research node.");
             }
+            progress = restored;
         }
 
         public static ResearchProfileState ParseState(string json, Guid expectedLineage)

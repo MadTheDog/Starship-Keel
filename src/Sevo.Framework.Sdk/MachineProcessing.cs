@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
 using System.Runtime.Serialization;
+using System.Security.Cryptography;
 using System.Runtime.Serialization.Json;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -89,8 +90,8 @@ namespace Sevo.Framework.Sdk
         {
             if (string.IsNullOrWhiteSpace(itemKey)) throw new ArgumentException("Item key is required.", nameof(itemKey));
             if (!StockPattern.IsMatch(itemKey)) ContentAllocator.ValidateKey(itemKey);
-            if (quantity < 1 || quantity > 1_000_000)
-                throw new ArgumentOutOfRangeException(nameof(quantity), "Item quantity must be between 1 and 1,000,000.");
+            if (quantity < 1 || quantity > 4_000_000)
+                throw new ArgumentOutOfRangeException(nameof(quantity), "Item quantity must be between 1 and 4,000,000.");
             ItemKey = itemKey;
             Quantity = quantity;
         }
@@ -107,8 +108,8 @@ namespace Sevo.Framework.Sdk
         {
             if (string.IsNullOrWhiteSpace(fluidKey)) throw new ArgumentException("Fluid key is required.", nameof(fluidKey));
             if (!StockPattern.IsMatch(fluidKey)) ContentAllocator.ValidateKey(fluidKey);
-            if (!float.IsFinite(liters) || liters <= 0f || liters > 1_000_000f)
-                throw new ArgumentOutOfRangeException(nameof(liters), "Fluid volume must be finite and within (0, 1,000,000].");
+            if (!float.IsFinite(liters) || liters <= 0f || liters > 4_000_000f)
+                throw new ArgumentOutOfRangeException(nameof(liters), "Fluid volume must be finite and within (0, 4,000,000].");
             FluidKey = fluidKey;
             Liters = liters;
         }
@@ -125,6 +126,7 @@ namespace Sevo.Framework.Sdk
 
         public string Key { get; }
         public string MachineClassKey { get; }
+        internal string ContractFingerprint { get; }
         public float DurationSeconds { get; }
         public float PowerWatts { get; }
         public float HeatWatts { get; }
@@ -176,12 +178,44 @@ namespace Sevo.Framework.Sdk
             FluidInputs = Array.AsReadOnly(inFluids);
             ItemOutputs = Array.AsReadOnly(outItems);
             FluidOutputs = Array.AsReadOnly(outFluids);
+            ContractFingerprint = Fingerprint();
+        }
+
+        private string Fingerprint()
+        {
+            using var data = new MemoryStream();
+            using (var writer = new BinaryWriter(data, Encoding.UTF8, leaveOpen: true))
+            {
+                writer.Write(Key);
+                writer.Write(MachineClassKey);
+                writer.Write(DurationSeconds);
+                writer.Write(PowerWatts);
+                writer.Write(HeatWatts);
+                void Items(IReadOnlyList<MachineItemStack> stacks)
+                {
+                    writer.Write(stacks.Count);
+                    foreach (var stack in stacks.OrderBy(value => value.ItemKey, StringComparer.Ordinal))
+                    { writer.Write(stack.ItemKey); writer.Write(stack.Quantity); }
+                }
+                void Fluids(IReadOnlyList<MachineFluidStack> stacks)
+                {
+                    writer.Write(stacks.Count);
+                    foreach (var stack in stacks.OrderBy(value => value.FluidKey, StringComparer.Ordinal))
+                    { writer.Write(stack.FluidKey); writer.Write(stack.Liters); }
+                }
+                Items(ItemInputs);
+                Fluids(FluidInputs);
+                Items(ItemOutputs);
+                Fluids(FluidOutputs);
+            }
+            using var hash = SHA256.Create();
+            return Convert.ToBase64String(hash.ComputeHash(data.ToArray()));
         }
 
         private static MachineItemStack[] ValidateItems(IEnumerable<MachineItemStack>? list, string param)
         {
             var items = (list ?? Array.Empty<MachineItemStack>()).ToArray();
-            if (items.Length > MaxItemSlots || items.Any(i => i == null))
+            if (items.Length > MaxItemSlots || items.Any(i => i == null || i.Quantity > 1_000_000))
                 throw new ArgumentException($"Item slot count must be 0..{MaxItemSlots} with no null entries.", param);
             if (items.Select(i => i.ItemKey).Distinct(StringComparer.Ordinal).Count() != items.Length)
                 throw new ArgumentException("Duplicate item keys in a single I/O list are not allowed.", param);
@@ -191,7 +225,7 @@ namespace Sevo.Framework.Sdk
         private static MachineFluidStack[] ValidateFluids(IEnumerable<MachineFluidStack>? list, string param)
         {
             var fluids = (list ?? Array.Empty<MachineFluidStack>()).ToArray();
-            if (fluids.Length > MaxFluidSlots || fluids.Any(f => f == null))
+            if (fluids.Length > MaxFluidSlots || fluids.Any(f => f == null || f.Liters > 1_000_000f))
                 throw new ArgumentException($"Fluid slot count must be 0..{MaxFluidSlots} with no null entries.", param);
             if (fluids.Select(f => f.FluidKey).Distinct(StringComparer.Ordinal).Count() != fluids.Length)
                 throw new ArgumentException("Duplicate fluid keys in a single I/O list are not allowed.", param);
@@ -227,15 +261,17 @@ namespace Sevo.Framework.Sdk
         public float Progress { get; }
         public float EffectivePowerWatts { get; }
         public float EffectiveHeatWatts { get; }
+        public float WorkSeconds { get; }
 
         public MachineProcessTickResult(MachineProcessState state, string? activeRecipeKey, float progress,
-            float effectivePowerWatts, float effectiveHeatWatts)
+            float effectivePowerWatts, float effectiveHeatWatts, float workSeconds = 0f)
         {
             State = state;
             ActiveRecipeKey = activeRecipeKey;
             Progress = progress;
-            EffectivePowerWatts = effectivePowerWatts;
-            EffectiveHeatWatts = effectiveHeatWatts;
+            EffectivePowerWatts = workSeconds == 0f ? 0f : effectivePowerWatts;
+            EffectiveHeatWatts = workSeconds == 0f ? 0f : effectiveHeatWatts;
+            WorkSeconds = workSeconds;
         }
     }
 
@@ -252,6 +288,7 @@ namespace Sevo.Framework.Sdk
         [DataMember(Name = "schemaVersion", IsRequired = true, Order = 1)] public int SchemaVersion { get; set; } = 1;
         [DataMember(Name = "activeRecipeKey", IsRequired = false, Order = 2)] public string? ActiveRecipeKey { get; set; }
         [DataMember(Name = "progress", IsRequired = true, Order = 3)] public float Progress { get; set; }
+        [DataMember(Name = "activeRecipeFingerprint", EmitDefaultValue = false, Order = 5)] public string? ActiveRecipeFingerprint { get; set; }
         [DataMember(Name = "yieldCarryover", IsRequired = true, Order = 4)] public List<MachineYieldCarryoverRecord> YieldCarryover { get; set; } = new List<MachineYieldCarryoverRecord>();
     }
 
@@ -286,12 +323,14 @@ namespace Sevo.Framework.Sdk
         public MachineProcessTickResult Tick(IMachineProcessPort port, float deltaSeconds, MachineAssemblyModifiers modifiers,
             string? selectedRecipeKey = null)
         {
+            if (modifiers.WorkRateMultiplier == 0f) throw new ArgumentException("Use MachineAssemblyModifiers.Default for an unmodified machine.", nameof(modifiers));
             if (port == null) throw new ArgumentNullException(nameof(port));
             if (!float.IsFinite(deltaSeconds) || deltaSeconds < 0f)
                 throw new ArgumentOutOfRangeException(nameof(deltaSeconds));
 
             if (activeRecipe == null)
             {
+                if (deltaSeconds == 0f) return new MachineProcessTickResult(MachineProcessState.Idle, null, 0f, 0f, 0f);
                 if (!port.IsPoweredAndUnstalled)
                     return new MachineProcessTickResult(MachineProcessState.PausedNoPower, null, 0f, 0f, 0f);
 
@@ -312,6 +351,7 @@ namespace Sevo.Framework.Sdk
             float effectivePower = activeRecipe.PowerWatts * modifiers.PowerConsumptionMultiplier;
             float effectiveHeat = activeRecipe.HeatWatts * modifiers.HeatGenerationMultiplier;
 
+            float workSeconds = Math.Min(deltaSeconds, (1f - progress) * activeRecipe.DurationSeconds / modifiers.WorkRateMultiplier);
             if (progress < 1f && deltaSeconds > 0f)
             {
                 double next = progress + deltaSeconds * (double)modifiers.WorkRateMultiplier / activeRecipe.DurationSeconds;
@@ -319,7 +359,7 @@ namespace Sevo.Framework.Sdk
             }
 
             if (progress < 1f)
-                return new MachineProcessTickResult(MachineProcessState.Running, activeRecipe.Key, progress, effectivePower, effectiveHeat);
+                return new MachineProcessTickResult(MachineProcessState.Running, activeRecipe.Key, progress, effectivePower, effectiveHeat, workSeconds);
 
             var scaledItems = ComputeScaledItemOutputs(activeRecipe, modifiers.OutputYieldMultiplier, out var nextCarryover);
             var scaledFluids = activeRecipe.FluidOutputs
@@ -328,13 +368,13 @@ namespace Sevo.Framework.Sdk
 
             foreach (var item in scaledItems)
                 if (!port.CanAcceptItemOutput(item.ItemKey, item.Quantity))
-                    return new MachineProcessTickResult(MachineProcessState.WaitingOutputSpace, activeRecipe.Key, 1f, 0f, 0f);
+                    return new MachineProcessTickResult(MachineProcessState.WaitingOutputSpace, activeRecipe.Key, 1f, effectivePower, effectiveHeat, workSeconds);
             foreach (var fluid in scaledFluids)
                 if (!port.CanAcceptFluidOutput(fluid.FluidKey, fluid.Liters))
-                    return new MachineProcessTickResult(MachineProcessState.WaitingOutputSpace, activeRecipe.Key, 1f, 0f, 0f);
+                    return new MachineProcessTickResult(MachineProcessState.WaitingOutputSpace, activeRecipe.Key, 1f, effectivePower, effectiveHeat, workSeconds);
 
             if (!port.TryEmitOutputs(scaledItems, scaledFluids))
-                return new MachineProcessTickResult(MachineProcessState.WaitingOutputSpace, activeRecipe.Key, 1f, 0f, 0f);
+                return new MachineProcessTickResult(MachineProcessState.WaitingOutputSpace, activeRecipe.Key, 1f, effectivePower, effectiveHeat, workSeconds);
 
             foreach (var pair in nextCarryover)
                 yieldCarryover[pair.Key] = pair.Value;
@@ -342,7 +382,7 @@ namespace Sevo.Framework.Sdk
             var completedKey = activeRecipe.Key;
             activeRecipe = null;
             progress = 0f;
-            return new MachineProcessTickResult(MachineProcessState.CompletedCycle, completedKey, 1f, effectivePower, effectiveHeat);
+            return new MachineProcessTickResult(MachineProcessState.CompletedCycle, completedKey, 1f, effectivePower, effectiveHeat, workSeconds);
         }
 
         private MultiIoMachineRecipe? FindRunnableRecipe(IMachineProcessPort port, string? selectedRecipeKey)
@@ -388,8 +428,9 @@ namespace Sevo.Framework.Sdk
         {
             var snapshot = new MachineJobSnapshot
             {
-                SchemaVersion = 1,
+                SchemaVersion = 2,
                 ActiveRecipeKey = activeRecipe?.Key,
+                ActiveRecipeFingerprint = activeRecipe?.ContractFingerprint,
                 Progress = progress,
                 YieldCarryover = yieldCarryover.OrderBy(p => p.Key, StringComparer.Ordinal)
                     .Select(p => new MachineYieldCarryoverRecord { Key = p.Key, Fraction = p.Value }).ToList()
@@ -406,24 +447,30 @@ namespace Sevo.Framework.Sdk
             using var reader = JsonReaderWriterFactory.CreateJsonReader(Encoding.UTF8.GetBytes(json), XmlDictionaryReaderQuotas.Max);
             var snapshot = (MachineJobSnapshot?)new DataContractJsonSerializer(typeof(MachineJobSnapshot)).ReadObject(reader)
                 ?? throw new InvalidOperationException("Null machine job snapshot.");
-            if (snapshot.SchemaVersion != 1 || !float.IsFinite(snapshot.Progress) || snapshot.Progress < 0f || snapshot.Progress > 1f)
+            if ((snapshot.SchemaVersion != 1 && snapshot.SchemaVersion != 2) || !float.IsFinite(snapshot.Progress) || snapshot.Progress < 0f || snapshot.Progress > 1f)
                 throw new InvalidOperationException("Invalid machine job snapshot schema or progress.");
 
             MultiIoMachineRecipe? restored = null;
             if (!string.IsNullOrEmpty(snapshot.ActiveRecipeKey))
-                recipesByKey.TryGetValue(snapshot.ActiveRecipeKey!, out restored);
-
-            activeRecipe = restored;
-            progress = restored != null ? snapshot.Progress : 0f;
-            yieldCarryover.Clear();
-            if (snapshot.YieldCarryover != null)
             {
-                foreach (var entry in snapshot.YieldCarryover)
-                {
-                    if (entry != null && !string.IsNullOrEmpty(entry.Key) && double.IsFinite(entry.Fraction) && entry.Fraction >= 0d && entry.Fraction < 1d)
-                        yieldCarryover[entry.Key] = entry.Fraction;
-                }
+                if (!recipesByKey.TryGetValue(snapshot.ActiveRecipeKey!, out restored)) throw new InvalidOperationException("Missing reserved recipe " + snapshot.ActiveRecipeKey);
+                if (snapshot.SchemaVersion != 2 || snapshot.ActiveRecipeFingerprint != restored.ContractFingerprint)
+                    throw new InvalidOperationException("Paid recipe contract changed or cannot be verified: " + snapshot.ActiveRecipeKey);
             }
+            else if (snapshot.Progress != 0f) throw new InvalidOperationException("Idle snapshot has work progress.");
+
+            var carry = new Dictionary<string, double>(StringComparer.Ordinal);
+            if (snapshot.YieldCarryover == null) throw new InvalidOperationException("Missing yield carryover.");
+            foreach (var entry in snapshot.YieldCarryover)
+            {
+                if (entry == null || string.IsNullOrEmpty(entry.Key) || !double.IsFinite(entry.Fraction)
+                    || entry.Fraction < 0d || entry.Fraction >= 1d || !carry.TryAdd(entry.Key, entry.Fraction))
+                    throw new InvalidOperationException("Invalid yield carryover.");
+            }
+            activeRecipe = restored;
+            progress = snapshot.Progress;
+            yieldCarryover.Clear();
+            foreach (var entry in carry) yieldCarryover.Add(entry.Key, entry.Value);
         }
     }
 }

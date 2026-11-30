@@ -144,6 +144,37 @@ internal static class MultiIoMachineTests
             && port.GetAvailableItemCount("example.chem:sulfur-slag") == 5,
             "4 cycles at 1.25x yield deterministically produce 5 items via fractional carryover");
 
+        var changedRecipe = new MultiIoMachineRecipe("example.chem", "hydro-cracking", reactorRecipe.MachineClassKey, 4f,
+            itemInputs: reactorRecipe.ItemInputs, fluidInputs: reactorRecipe.FluidInputs,
+            itemOutputs: new[] { new MachineItemStack("example.chem:other-output", 10) });
+        var incompatible = new MachineProcessRunner(new[] { changedRecipe });
+        Reject(() => incompatible.LoadSnapshotJson(saved), "paid batch rejects changed recipe under the same key");
+        Check(incompatible.ActiveRecipeKey == null && incompatible.Progress == 0f, "failed restore leaves runner unchanged");
+        Reject(() => new MachineProcessRunner(Array.Empty<MultiIoMachineRecipe>()).LoadSnapshotJson(saved), "missing paid recipe rejected");
+        Check(blocked.WorkSeconds == 2f && done1.WorkSeconds == 0f && done1.EffectiveHeatWatts == 0f,
+            "finishing a blocked job charges only the interval spent working");
+
+        var native = new byte[] { 0x92, 1, 2 };
+        var extended = MachineSaveExtension.Append(native, saved);
+        Check(extended.Take(native.Length).SequenceEqual(native) && MachineSaveExtension.TryExtract(extended, out var recovered, out var job)
+            && recovered.SequenceEqual(native) && job == saved, "native save prefix and exact job survive extension roundtrip");
+        Check(!MachineSaveExtension.TryExtract(native, out _, out _), "untagged stock commands pass through");
+        var bad = (byte[])extended.Clone();
+        bad[bad.Length - "KEEL-MACHINE-JOB-1".Length - 4] = 0xff;
+        Reject(() => MachineSaveExtension.TryExtract(bad, out _, out _), "malformed tagged length rejected");
+
+        using var runtime = ModuleDefinition.ReadModule(typeof(MachineSaveExtension).Assembly.Location);
+        var service = runtime.GetType("Sevo.Framework.Runtime.MultiIoMachineRegistration");
+        var tick = service.Methods.Single(m => m.Name == "TickPlacement").Body.Instructions;
+        int CallIndex(string name) => tick.Select((ins, i) => (ins, i)).First(pair => pair.ins.Operand is MethodReference m && m.Name == name).i;
+        Check(CallIndex("BelongsTo") < CallIndex("Tick") && CallIndex("IsGridPoweredAndUnstalled") < CallIndex("Tick"),
+            "cross-controller and unpowered placement guards precede port mutations");
+        var stock = runtime.GetType("Sevo.Framework.Runtime.StockMultiIoMachines");
+        bool Calls(string method, string target) => stock.Methods.Single(m => m.Name == method).Body.Instructions.Any(ins =>
+            ins.Operand is MethodReference call && call.Name == target);
+        Check(Calls("Tick", "CancelRoutes") && Calls("Discard", "CancelRoutes") && Calls("Remove", "Discard")
+            && Calls("AfterLoad", "Discard") && Calls("Reset", "CancelRoutes") && Calls("BindPort", "Dispose"),
+            "idle, removed, reloaded and rebound stock machines cancel their owned routes");
         return checks;
     }
 }

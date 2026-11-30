@@ -6,6 +6,17 @@ namespace Sevo.Framework.Runtime
 {
     public static partial class ContractAudit
     {
+        private static bool HasMachineCargoPort(ModuleDefinition module)
+        {
+            const string storage = "VoxelEngine.StorageCommon", context = "VoxelEngine.StorageContext";
+            const string item = "Game.ItemInstanceData", i = "System.Int32";
+            return Method(module, storage, "PopupItemQuantity", true, item, i, i, "System.Single", context) != null
+                && Method(module, storage, "InsertItem", true, "System.Boolean", i, i, context, i,
+                    "VoxelEngine.StorageInsertCapacityPolicy", "VoxelEngine.StorageInsertMergePolicy") != null
+                && Method(module, context, "ReleaseItemData", false, "System.Void", item, i, "Game.ItemOperationType") != null
+                && Method(module, "VoxelEngine.ICommandDataStorage", "get_StorageId", false, i) != null;
+        }
+
         /// <summary>
         /// Validates the native grid power/heat/stall accounting and block-assembly contracts required by
         /// multi-I/O machine processing and generalized assembly modifiers.
@@ -17,6 +28,11 @@ namespace Sevo.Framework.Runtime
             const string systemData = systemResources + "/EntitySystemData";
             try
             {
+                if (!HasMachineCargoPort(module) || Method(module, "VoxelEngine.Brick", "LoadAllResourcesRuntime", true, "System.Void") == null
+                    || Method(module, "SaveManager", "ResetGame", true, "System.Void") == null
+                    || Method(module, "VoxelEngine.Command", "OnSaveLoaded", false, "System.Void", "System.Byte[]", "System.Boolean") == null
+                    || Method(module, "VoxelEngine.Command", "GetCustomData", false, "System.Byte[]", "System.Boolean") == null)
+                    throw new InvalidOperationException("Machine cargo or placement lifecycle changed.");
                 var assemblies = EvaluateBlockAssemblies(module);
                 if (!assemblies.Available)
                     throw new InvalidOperationException("Block assemblies unavailable: " + assemblies.Reason);

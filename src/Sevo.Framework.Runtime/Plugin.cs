@@ -39,7 +39,6 @@ namespace Sevo.Framework.Runtime
         private NativeRegistrationSession? registration;
         private NativeLimits? limits;
         private bool experimental;
-        private bool resolveBrickIdConflicts = true;
         private bool resourceChecksPassed;
         private bool applicationQuitting;
 
@@ -55,9 +54,6 @@ namespace Sevo.Framework.Runtime
                     "Allow validated functional commands in a managed disposable solo profile.").Value
                     || Environment.GetEnvironmentVariable("SEVO_KEEL_EXPERIMENTAL_FUNCTIONAL")=="1";
                 requested|=functionalRequested;
-                resolveBrickIdConflicts=Config.Bind("Experimental","ResolveOccupiedBrickIdConflicts",true,
-                    "Relocate managed brick IDs whose persisted slots became occupied by another mod instead of dropping all managed blocks.").Value
-                    && Environment.GetEnvironmentVariable("SEVO_KEEL_RESOLVE_BRICK_ID_CONFLICTS")!="0";
                 string? directory=Environment.GetEnvironmentVariable("SEVO_PLATFORM_STATE_DIR");
                 string? nonce=Environment.GetEnvironmentVariable("SEVO_PLATFORM_SESSION");
                 if(!string.IsNullOrWhiteSpace(directory))
@@ -280,9 +276,9 @@ namespace Sevo.Framework.Runtime
                     Logger.LogWarning("Experimental brick registration disabled because its native contracts are unavailable.");
                 }
                 InstallBrickLifecycle(game);
-                if(experimental && materialCapability.Available)
+                if(experimental)
                 {
-                    materialCapability=InstallMaterialWorldGuard(game,materialCapability);
+                    materialCapability=InstallContentWorldGuard(game,materialCapability);
                     if(!materialCapability.Available)
                         paintCapability=new CapabilityResult("attachmentPaint",false,materialCapability.Reason);
                 }
@@ -346,18 +342,6 @@ namespace Sevo.Framework.Runtime
                     () => InstallContentHookPatches(machineRecipes,
                         patches => MachineRecipeResources.Install(patches, message => Logger.LogWarning(message)),
                         MachineRecipeResources.Disable));
-                multiIoMachines = InstallContentHook(multiIoMachines, "EnableMultiIoMachines", "MULTI_IO_MACHINES",
-                    () =>
-                    {
-                        MultiIoMachineRegistration.Install();
-                        MachineAssemblyModifierService.Install();
-                        return multiIoMachines;
-                    },
-                    () =>
-                    {
-                        MultiIoMachineRegistration.Disable();
-                        MachineAssemblyModifierService.Disable();
-                    });
                 if (gathering.Available && !items.Available)
                     gathering = new CapabilityResult(gathering.Name, false, "Requires the item registration hook.");
                 gathering = InstallContentHook(gathering, "EnableGatheringDrops", "GATHERING",
@@ -367,6 +351,8 @@ namespace Sevo.Framework.Runtime
                 recipes = InstallContentHook(recipes, "EnableRecipeRegistration", "RECIPES",
                     () => RecipeResources.Install(profile!, recipes, message => Logger.LogWarning(message)),
                     () => RecipeResources.Disable());
+                if (!Available("lifecycle"))
+                    researchUnlockGates = new CapabilityResult(researchUnlockGates.Name, false, "Requires the native resource-ready callback.");
                 researchUnlockGates = InstallContentHook(researchUnlockGates, "EnableResearchUnlockGates", "RESEARCH_UNLOCK_GATES",
                     () => InstallContentHookPatches(researchUnlockGates,
                         patches => ResearchRegistration.Install(patches, profile!, message => Logger.LogWarning(message)),
@@ -631,6 +617,18 @@ namespace Sevo.Framework.Runtime
                         BlockAssemblyProvider.Install();
                         return blockAssemblies;
                     }, BlockAssemblyProvider.Disable);
+                if (!Available("lifecycle") || !blockAssemblies.Available)
+                    multiIoMachines = new CapabilityResult(multiIoMachines.Name, false, "Requires native resource readiness and block assemblies.");
+                multiIoMachines = InstallContentHook(multiIoMachines, "EnableMultiIoMachines", "MULTI_IO_MACHINES",
+                    () => InstallContentHookPatches(multiIoMachines, patches =>
+                    {
+                        MultiIoMachineRegistration.Install(patches);
+                        MachineAssemblyModifierService.Install();
+                    }, () =>
+                    {
+                        MultiIoMachineRegistration.Disable();
+                        MachineAssemblyModifierService.Disable();
+                    }));
                 if (shipyardAssemblyEligibility.Available && !blockAssemblies.Available)
                     shipyardAssemblyEligibility = new CapabilityResult(shipyardAssemblyEligibility.Name, false,
                         "Requires the block assembly hook.");
@@ -1294,25 +1292,20 @@ namespace Sevo.Framework.Runtime
                 }
                 else Logger.LogWarning("Skipped "+definition.Key+": "+failure);
             }
-            var externalFixedIds=FixedBrickIdDiscovery.Discover(Paths.PluginPath,limits!.SafeBrickCapacity,message=>Logger.LogWarning(message));
+            var uplinkClaims=UplinkBrickClaims.Read(profile!,Paths.GameRootPath,limits!.SafeBrickCapacity);
+            var externalFixedIds=FixedBrickIdDiscovery.Discover(Paths.PluginPath,limits.SafeBrickCapacity,message=>Logger.LogWarning(message))
+                .Union(uplinkClaims.Keys).OrderBy(id=>id).ToArray();
             if(externalFixedIds.Length>0)
-                Logger.LogInfo("Reserved "+externalFixedIds.Length+" externally declared fixed brick ID(s) from installed mod manifests: "+string.Join(", ",externalFixedIds));
+                Logger.LogInfo("Reserved "+externalFixedIds.Length+" externally declared fixed brick ID(s) from installed mods: "+string.Join(", ",externalFixedIds));
             var spaces=adapter!.AllocationSpaces(limits!,externalFixedIds);
             var saved=profile!.ReadRegistry();
+            if(saved!=null)
+                foreach(var mapping in RegistryJson.Read(saved).Mappings)
+                    if(mapping.Kind==ResourceKind.Brick && uplinkClaims.TryGetValue(mapping.Id,out var claimant))
+                        throw new InvalidOperationException($"Saved BrickID {mapping.Id} belongs to {mapping.Key}. Disable conflicting package {claimant} in this profile or use a fresh profile for both mods.");
             var allocator=saved==null ? new ContentAllocator(spaces,profile.ProfileId) : ContentAllocator.FromJson(saved,spaces);
             registration=new NativeRegistrationSession(adapter);
-            if(resolveBrickIdConflicts)
-            {
-                registration.CommitResolvingConflicts(admitted,allocator,profile.WriteRegistry,out var resolution);
-                foreach(var moved in resolution.Relocated)
-                    Logger.LogWarning("Relocated conflicting managed brick '"+moved.Key+"' from occupied ID "+moved.PreviousId+" to free ID "+moved.NewId+".");
-                foreach(var removed in resolution.DisplacedTombstones)
-                    Logger.LogWarning("Cleared displaced inactive brick reservation '"+removed.Key+"' (previous ID "+removed.PreviousId+" is now occupied externally).");
-            }
-            else
-            {
-                registration.Commit(admitted,allocator,profile.WriteRegistry);
-            }
+            registration.Commit(admitted,allocator,profile.WriteRegistry);
             var paintReport=status.Capabilities.Single(value=>value.Name=="attachmentPaint");
             var materialFailure=attachmentMaterials.Commit(paintReport.Available,message=>Logger.LogWarning(message));
             if(materialFailure!=null)
@@ -1324,8 +1317,9 @@ namespace Sevo.Framework.Runtime
                 paintReport.Reason="Native attachment materials are unavailable.";
                 Logger.LogWarning(materialFailure);
             }
-            adapter.InitializeManagedResources(registration);
+            adapter.InitializeManagedResources(registration,limits!);
             adapter.ValidateResources(registration,limits!,false);
+            ResearchRegistration.PublishBrickKeys(allocator, registration);
             status.RegistrationAdmitted=true;
             status.RegisteredDefinitions=registration.Owned.Count;
             status.RegisteredFunctionalBlocks=admitted.Count(definition=>definition.IsFunctional);
@@ -1407,6 +1401,7 @@ namespace Sevo.Framework.Runtime
         {
             if(instance==null) return;
             StopFunctionalCommands();
+            MachineAssemblyModifierService.ResetWorld();
             instance.status.ResourcesReady=false; instance.resourceChecksPassed=false;
             if(!instance.status.Failed) instance.status.Reason="Native resources are being released; resource readiness cleared.";
             instance.Publish();
@@ -1432,9 +1427,9 @@ namespace Sevo.Framework.Runtime
             }
             catch(Exception exception) {plugin.Fail("Resource ownership/readiness validation failed",exception);if(plugin.experimental) throw;}
         }
-        private CapabilityResult InstallMaterialWorldGuard(Assembly game,CapabilityResult capability)
+        private CapabilityResult InstallContentWorldGuard(Assembly game,CapabilityResult capability)
         {
-            var hooks=new Harmony(Id+".material-world-entry");
+            var hooks=new Harmony(Id+".content-world-entry");
             try
             {
                 var entryPoints=new[] {
@@ -1474,8 +1469,14 @@ namespace Sevo.Framework.Runtime
         private static bool BeforeWorldEntry()
         {
             var plugin=instance;
-            if(plugin==null || plugin.CheckMaterialBindings()) return true;
-            UI.UI_ConfirmationWindow.OpenWindow(plugin.materialConflict!);
+            if(plugin==null || !plugin.experimental) return true;
+            if(!plugin.status.Failed)
+            {
+                try { plugin.registration?.VerifyOwnership(); }
+                catch(Exception exception) { plugin.Fail("Saved BrickID ownership changed before world entry",exception); }
+            }
+            if(!plugin.status.Failed && plugin.CheckMaterialBindings()) return true;
+            UI.UI_ConfirmationWindow.OpenWindow(plugin.materialConflict ?? plugin.status.Reason);
             return false;
         }
 
@@ -1488,6 +1489,8 @@ namespace Sevo.Framework.Runtime
                 if(plugin.experimental) plugin.adapter!.ValidateResources(plugin.registration!,plugin.limits!,true);
             }
             catch(Exception exception) { plugin.Fail("Resource callback changed managed ownership/resources",exception); if(plugin.experimental) throw; return; }
+            plugin.ActivateReadyHook("researchUnlockGates", ResearchRegistration.Activate, ResearchRegistration.Disable);
+            plugin.ActivateReadyHook("multiIoMachines", MultiIoMachineRegistration.Activate, MultiIoMachineRegistration.Disable);
             if(plugin.resourceChecksPassed && plugin.pendingAttachmentGame!=null)
             {
                 plugin.awaitingAttachmentInteraction=true;
@@ -1495,6 +1498,21 @@ namespace Sevo.Framework.Runtime
             }
             plugin.FinishReadiness();
         }
+        private void ActivateReadyHook(string name, Action activate, Action disable)
+        {
+            var capability = status.Capabilities.FirstOrDefault(entry => entry.Name == name);
+            if (capability?.Available != true) return;
+            try { activate(); }
+            catch (Exception error)
+            {
+                capability.Available = false;
+                capability.Reason = "Resource-ready installation failed: " + error.GetBaseException().Message;
+                try { disable(); }
+                catch (Exception cleanup) { Logger.LogError(name + " cleanup failed: " + cleanup); }
+                Logger.LogWarning(name + ": " + error);
+            }
+        }
+
         private void FinishReadiness()
         {
             status.ResourcesReady=resourceChecksPassed && !status.Failed;
