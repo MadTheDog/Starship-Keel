@@ -12,9 +12,7 @@ namespace Sevo.Framework.Runtime
                 && Method(module, "Manager.Save.PlayerSave_mp", "get_seed", false, "System.UInt64")?.IsPublic == true
                 && Field(module, "Manager.Save.PlayerSave_mp", "Load_Legacy", "System.Boolean", true)
                 && Field(module, "World.PlanetarySystem", "InSystemTransition", "System.Boolean", true)
-                && Field(module, "BlockEntityManager", "instance", "BlockEntityManager", true)
                 && Method(module, "Manager.GameloopManager", "get_IsMainThread", true, "System.Boolean")?.IsPublic == true
-                && Method(module, "Manager.GameloopManager", "get_IsNativeContainerAccessUnsafe", true, "System.Boolean")?.IsPublic == true
                 && Method(module, "PlayerState", "get_InLoadingScreen", true, "System.Boolean")?.IsPublic == true
                 && Method(module, "PlayerState", "get_IsQuittingToDesktopOrTitle", true, "System.Boolean")?.IsPublic == true
                 && Method(module, "PlayerState", "get_sessionMode", true, "PlayerState/SessionMode")?.IsPublic == true
@@ -34,6 +32,8 @@ namespace Sevo.Framework.Runtime
             {
                 if (!HasManagedSaveIdentity(module) || !Field(module, system, "CurrentStarData", star, true)
                     || !Field(module, system, "SolarBodies", "System.Collections.Generic.List`1<" + body + ">", true)
+                    || !Field(module, "BlockEntityManager", "instance", "BlockEntityManager", true)
+                    || Method(module, "Manager.GameloopManager", "get_IsNativeContainerAccessUnsafe", true, "System.Boolean")?.IsPublic != true
                     || Method(module, star, "get_IsValid", false, "System.Boolean")?.IsPublic != true
                     || !Field(module, star, "seed", "System.UInt64", false)
                     || !Field(module, body, "parentStar", star, false)

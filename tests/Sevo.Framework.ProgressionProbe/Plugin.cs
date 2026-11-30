@@ -10,7 +10,7 @@ namespace Sevo.Framework.ProgressionProbe
 {
     [BepInPlugin("local.keel.progression-probe", "Keel progression fixture", "0.1.0")]
     [BepInDependency(Sevo.Framework.Runtime.Plugin.Id)]
-    public sealed class Plugin : BaseUnityPlugin
+    public sealed partial class Plugin : BaseUnityPlugin
     {
         private const string Owner = "test.keel.progression";
         private const string Key = Owner + ":analysis";
@@ -21,8 +21,9 @@ namespace Sevo.Framework.ProgressionProbe
 
         private void Awake()
         {
+            DeclareMachineFixture();
             ResearchRegistration.Register(new ResearchNodeDefinition(Owner, "analysis", "Fixture analysis", "",
-                new[] { new ResearchRequirement(Input, 2) }, gatedStockSchematicIds: new[] { 42 }));
+                new[] { new ResearchRequirement(Input, 2) }, gatedStockSchematicIds: new[] { 42 }, gatedBrickKeys: new[] { Owner + ":locked" }));
             MultiIoMachineRegistration.RegisterRecipe(new MultiIoMachineRecipe(Owner, "analysis-run", Class, 5f,
                 itemInputs: new[] { new MachineItemStack(Owner + ":sample", 1) },
                 itemOutputs: new[] { new MachineItemStack(Owner + ":result", 1) }));
@@ -31,6 +32,7 @@ namespace Sevo.Framework.ProgressionProbe
 
         private void Update()
         {
+            RunMachineFixture();
             if (!reported && ResearchRegistration.IsAvailable && MultiIoMachineRegistration.IsAvailable)
             {
                 reported = true;
@@ -47,7 +49,7 @@ namespace Sevo.Framework.ProgressionProbe
             Logger.LogInfo("PROGRESSION_PROBE loadedDelivered=" + delivered + " loadedLevel=" + progress.CompletedLevel
                 + " accepted=" + accepted + " quantity=" + feed.AcceptedQuantity + " nowUnlocked=" + ResearchRegistration.IsUnlocked(Key)
                 + " schematic42Before=" + before + " schematic42After=" + ResearchCommon.IsSchematicAvailable(42)
-                + " mode=" + PlayerState.gameMode);
+                + " placementAdmitted=" + ResearchRegistration.PlacementGateAvailable + " mode=" + PlayerState.gameMode);
         }
     }
 }

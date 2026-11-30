@@ -33,9 +33,10 @@ namespace Sevo.Framework.Runtime
                     throw new InvalidOperationException("Native research method bodies are unavailable.");
 
                 if (!HasManagedSaveIdentity(module) || !HasMachineCargoPort(module) || Method(module, "SaveManager", "ResetGame", true, "System.Void") == null
-                    || Method(module, "VoxelEngine.ActionBuild", "CanBuild", false, "System.Boolean") == null
-                    || module.GetType("VoxelEngine.ActionBuild")?.Fields.Any(f => f.Name == "brick" && !f.IsStatic && f.FieldType.FullName == "VoxelEngine.Brick") != true
-                    || !Field(module, "VoxelEngine.Brick", "brickID", "System.Int32", false)
+                    || Method(module, "NetworkedBuilder", "LocalVoxelAction", false, "System.Void", "VoxelEngine.VoxelActionData", "System.Boolean", "System.Int32") == null
+                    || Method(module, "VoxelEngine.VoxelActionData", "get_type", false, "VoxelEngine.VoxelActionType") == null
+                    || Method(module, "VoxelEngine.VoxelActionData", "get_brickData", false, "VoxelEngine.BrickInstanceData") == null
+                    || !Field(module, "VoxelEngine.BrickInstanceData", "brickId", "System.UInt16", false)
                     || !Field(module, "VoxelEngine.CraftingSchematic", "Index", "VoxelEngine.CraftingSchematic[]", true)
                     || !Field(module, "VoxelEngine.CraftingSchematic", "id", "System.Int32", false)
                     || !Field(module, "VoxelEngine.CraftingSchematic", "output", "VoxelEngine.CraftingElement", false)

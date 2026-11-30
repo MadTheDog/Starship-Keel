@@ -29,6 +29,8 @@ namespace Sevo.Framework.Runtime
 
         private static readonly Dictionary<int, (string Key, object Native)> BrickKeys = new Dictionary<int, (string, object)>();
         private static Harmony? pendingPatches;
+        private static Harmony? buildPatches;
+        public static bool PlacementGateAvailable { get; private set; }
         private static FileStream? storageLock;
         private static string? currentLineage;
         private static bool loadFailed;
@@ -185,10 +187,11 @@ namespace Sevo.Framework.Runtime
             {
                 harmony.Patch(AccessTools.DeclaredMethod(typeof(ResearchCommon), nameof(ResearchCommon.IsSchematicAvailable), new[] { typeof(int) }),
                     postfix: new HarmonyMethod(typeof(ResearchRegistration), nameof(GateSchematicAvailability)));
-                harmony.Patch(AccessTools.DeclaredMethod(typeof(ActionBuild), "CanBuild", Type.EmptyTypes),
-                    postfix: new HarmonyMethod(typeof(ResearchRegistration), nameof(GatePlayerBuild)));
                 harmony.Patch(AccessTools.DeclaredMethod(typeof(SaveManager), "ResetGame"),
                     prefix: new HarmonyMethod(typeof(ResearchRegistration), nameof(ResetWorld)));
+                if (Pending.Any(node => node.Definition.GatedBrickKeys.Count > 0))
+                    harmony.Patch(AccessTools.DeclaredMethod(typeof(NetworkedBuilder), nameof(NetworkedBuilder.LocalVoxelAction)),
+                        prefix: new HarmonyMethod(typeof(ResearchRegistration), nameof(AllowBuildRequest)));
                 IsAvailable = true;
                 sealedDeclarations = true;
             }
@@ -198,6 +201,46 @@ namespace Sevo.Framework.Runtime
                 Disable();
                 throw new InvalidOperationException("Research unlock gates unavailable. " + ex, ex);
             }
+            if (Pending.Any(node => node.Definition.GatedBrickKeys.Count > 0)) InstallBuildObservers();
+        }
+
+        private static void InstallBuildObservers()
+        {
+            var patches = new Harmony(Plugin.Id + ".researchBrickPlacement");
+            buildPatches = patches;
+            try
+            {
+                // Detouring CanBuild also JITs the game's UI help repository; that constructor indexes
+                // AssetRepoIcons.ActionsSpritesMapping. Observe the producer before touching CanBuild.
+                patches.Patch(AccessTools.DeclaredMethod(typeof(AssetRepoIcons), nameof(AssetRepoIcons.LoadResources), new[] { typeof(bool) }),
+                    postfix: new HarmonyMethod(typeof(ResearchRegistration), nameof(ActivateBuildWhenReady)));
+                patches.Patch(AccessTools.DeclaredMethod(typeof(ActionBuild), "Start", Type.EmptyTypes),
+                    prefix: new HarmonyMethod(typeof(ResearchRegistration), nameof(ActivateBuildWhenReady)));
+                ActivateBuildWhenReady();
+            }
+            catch (Exception ex) { ReportBuildFailure(ex); }
+        }
+
+        private static void ActivateBuildWhenReady()
+        {
+            var icons = AssetRepoIcons.ActionsSpritesMapping;
+            if (buildPatches == null || PlacementGateAvailable || icons == null
+                || ((AssetRepoIcons.IconType[])Enum.GetValues(typeof(AssetRepoIcons.IconType))).Any(icon => (uint)(int)icon >= (uint)icons.Length)) return;
+            try
+            {
+                buildPatches.Patch(AccessTools.DeclaredMethod(typeof(ActionBuild), "CanBuild", Type.EmptyTypes),
+                    postfix: new HarmonyMethod(typeof(ResearchRegistration), nameof(GatePlayerBuild)));
+                PlacementGateAvailable = true;
+            }
+            catch (Exception ex) { ReportBuildFailure(ex); }
+        }
+
+        private static void ReportBuildFailure(Exception exception)
+        {
+            var patches = buildPatches;
+            buildPatches = null;
+            try { patches?.UnpatchSelf(); }
+            finally { warn?.Invoke("Survival brick placement research gate unavailable: " + exception); }
         }
 
         private static void ResetWorld()
@@ -250,6 +293,9 @@ namespace Sevo.Framework.Runtime
             lock (Gate)
             {
                 pendingPatches = null;
+                buildPatches?.UnpatchSelf();
+                buildPatches = null;
+                PlacementGateAvailable = false;
                 ResetWorld();
                 IsAvailable = false;
                 graph = null;
@@ -276,19 +322,26 @@ namespace Sevo.Framework.Runtime
             => id > 0 && (managedKey != null ? node.GatedBrickKeys.Contains(managedKey)
                 : node.GatedBrickKeys.Contains("stock:" + id.ToString(System.Globalization.CultureInfo.InvariantCulture)));
 
+        private static bool AllowBuildRequest(VoxelActionData __0)
+            => __0.type != VoxelActionType.build || MayBuild(__0.brickData.brickId);
+
         private static void GatePlayerBuild(Brick ___brick, ref bool __result)
         {
-            if (!__result || !IsAvailable || ___brick == null || !FunctionalCommandState.IsSolo
-                || PlayerState.gameMode == PlayerState.GameMode.creative) return;
+            if (__result && ___brick != null) __result = MayBuild(___brick.brickID);
+        }
+
+        private static bool MayBuild(int id)
+        {
+            if (!IsAvailable || !FunctionalCommandState.IsSolo || PlayerState.gameMode == PlayerState.GameMode.creative) return true;
             lock (Gate)
             {
-                var id = ___brick.brickID;
                 string? key = ManagedBrickKey(id);
                 foreach (var (node, _) in Pending)
                 {
                     if (!GatesBrick(node, id, key)) continue;
-                    if (!EnsureWorld() || !graph!.IsUnlocked(node.Key)) { __result = false; return; }
+                    if (!EnsureWorld() || !graph!.IsUnlocked(node.Key)) return false;
                 }
+                return true;
             }
         }
 

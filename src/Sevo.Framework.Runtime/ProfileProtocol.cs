@@ -84,6 +84,9 @@ namespace Sevo.Framework.Runtime
     {
         private readonly string gameDirectory;
         private readonly string session;
+        private string? lastCharacter;
+        private ulong lastSeed;
+        private string lastSaveLineage = "";
         public string DirectoryPath { get; }
         public Guid ProfileId { get; }
         internal ProfileSession(string stateDirectory, string gameDirectory, string session)
@@ -231,10 +234,22 @@ namespace Sevo.Framework.Runtime
         internal bool TryGetSaveLineage(out string lineage)
         {
             lineage = "";
-            if (!NavigationWorld.CanRead || World.PlanetarySystem.InSystemTransition || Manager.Save.PlayerSave_mp.Load_Legacy
+            // SaveManager exposes managed character/seed fields. Inventory and build callbacks may run
+            // while native jobs own their buffers; these identifiers do not require a native buffer read.
+            if (!Manager.GameloopManager.IsMainThread || !FunctionalCommandState.IsSolo
+                || PlayerState.InLoadingScreen || PlayerState.IsQuittingToDesktopOrTitle
+                || World.PlanetarySystem.InSystemTransition || Manager.Save.PlayerSave_mp.Load_Legacy
                 || SaveManager.playerSave is not { seed: > 0 } save || string.IsNullOrWhiteSpace(SaveManager.CharacterName))
                 return false;
-            lineage = SaveLineage(ProfileId, save.seed, SaveManager.CharacterName);
+            var character = SaveManager.CharacterName;
+            var seed = save.seed;
+            if (character != lastCharacter || seed != lastSeed)
+            {
+                lastSaveLineage = SaveLineage(ProfileId, seed, character);
+                lastCharacter = character;
+                lastSeed = seed;
+            }
+            lineage = lastSaveLineage;
             return true;
         }
 
