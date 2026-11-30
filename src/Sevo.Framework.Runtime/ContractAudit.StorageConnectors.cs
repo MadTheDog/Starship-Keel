@@ -33,8 +33,10 @@ namespace Sevo.Framework.Runtime
                     "System.Int32", "System.String", "System.String", "VoxelEngine.ResizeMode", type, "System.Object[]");
                 var add = ConnectorMethod(module, storage, "OnBrickAdded", true, "System.Void", "System.Int32", coord, type, "System.Boolean");
                 var teardown = ConnectorMethod(module, storage, "OnBrickRemoved", true, "System.Void", "System.Int32", coord, "VoxelEngine.BrickUnspawnMode");
-                var register = ConnectorMethod(module, "VoxelEngine.StorageResources", "RegisterStorageData", true,
-                    "System.Int32", "VoxelEngine.StorageContainerData");
+                var register = TryConnectorMethod(module, "VoxelEngine.StorageResources", "RegisterStorageData", true,
+                        "System.Int32", "VoxelEngine.StorageContainerData")
+                    ?? ConnectorMethod(module, "VoxelEngine.StorageResources", "RegisterStorageData", true,
+                        "System.Int32", "VoxelEngine.StorageContainerData", "System.Boolean");
                 var direct = ConnectorMethod(module, storage, "AreCompatible", true, "System.Boolean",
                     instance, type, instance, type, "System.Int32&", "System.Int32&");
                 var system = ConnectorMethod(module, storage, "IsSystemTubeLinkValid", true, "System.Boolean",
@@ -84,11 +86,15 @@ namespace Sevo.Framework.Runtime
                 throw new InvalidOperationException("Native connector enum value changed: " + type + "." + name);
         }
 
-        private static MethodDefinition ConnectorMethod(ModuleDefinition module, string type, string name,
+        private static MethodDefinition? TryConnectorMethod(ModuleDefinition module, string type, string name,
             bool isStatic, string returns, params string[] parameters)
             => module.GetType(type)?.Methods.SingleOrDefault(method => method.Name == name && method.IsStatic == isStatic
                 && method.HasBody && method.ReturnType.FullName == returns
-                && method.Parameters.Select(parameter => parameter.ParameterType.FullName).SequenceEqual(parameters))
+                && method.Parameters.Select(parameter => parameter.ParameterType.FullName).SequenceEqual(parameters));
+
+        private static MethodDefinition ConnectorMethod(ModuleDefinition module, string type, string name,
+            bool isStatic, string returns, params string[] parameters)
+            => TryConnectorMethod(module, type, name, isStatic, returns, parameters)
                 ?? throw new InvalidOperationException("Missing native connector method: " + type + "." + name);
 
         private static bool ConnectorCalls(MethodDefinition caller, MethodDefinition target, int minimum = 1)

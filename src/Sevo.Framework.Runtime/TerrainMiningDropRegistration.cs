@@ -44,7 +44,9 @@ namespace Sevo.Framework.Runtime
         internal static void Install(Harmony harmony, Action<string> reportWarning)
         {
             var drop = AccessTools.DeclaredMethod(typeof(OctreeNodeResources), "CheckIfDropRock",
-                new[] { typeof(int), typeof(ImpactData), typeof(VoxelNodeData), typeof(bool), typeof(OctreeNodeData), typeof(int3) })
+                    new[] { typeof(int), typeof(ImpactData), typeof(VoxelNodeData), typeof(bool), typeof(OctreeNodeData), typeof(int3) })
+                ?? AccessTools.DeclaredMethod(typeof(OctreeNodeResources), "CheckIfDropRock",
+                    new[] { typeof(int), typeof(ImpactData), typeof(VoxelNodeData), typeof(bool), typeof(OctreeNodeData).MakeByRefType(), typeof(int3) })
                 ?? throw new MissingMethodException("OctreeNodeResources.CheckIfDropRock");
             warning = reportWarning;
             harmony.Patch(drop, transpiler: new HarmonyMethod(typeof(TerrainMiningDropRegistration), nameof(BridgeStockSpawn))
