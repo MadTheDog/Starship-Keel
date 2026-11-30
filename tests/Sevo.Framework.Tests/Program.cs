@@ -194,6 +194,7 @@ TransferLinkAuditTests.Run(game.MainModule, Check);
 checks += FunctionalBlockVisualsTests.Run(game.MainModule);
 checks += ResearchUnlockTests.Run(game.MainModule);
 checks += MultiIoMachineTests.Run(game.MainModule);
+checks += ResourceFieldSurveyTests.Run(game.MainModule);
 var results = Sevo.Framework.Runtime.ContractAudit.Evaluate(game.MainModule);
 Check(results["packedIds"].Available && results["lifecycle"].Available,"current game contracts");
 var hullField=game.MainModule.GetType("VoxelEngine.TabHull").Fields.Single(field=>field.Name=="HULL_A");
