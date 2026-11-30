@@ -70,6 +70,7 @@ namespace Sevo.Framework.Runtime
                 if(requested && !experimental) Logger.LogWarning("Experimental content requires a valid managed profile/session; factories will not run.");
                 var game=AppDomain.CurrentDomain.GetAssemblies().Single(assembly=>assembly.GetName().Name=="Assembly-CSharp");
                 CapabilityResult functionalCapability;
+                CapabilityResult functionalVisualsCapability;
                 CapabilityResult gateCapability;
                 CapabilityResult attachmentCapability;
                 CapabilityResult visualCapability;
@@ -167,6 +168,7 @@ namespace Sevo.Framework.Runtime
                     status.ContractsValidated=capabilities.Values.All(result=>result.Name=="stockHull" || result.Available);
                     if(status.ContractsValidated) limits=ContractAudit.ReadLimits(metadata.MainModule);
                     functionalCapability=ContractAudit.EvaluateFunctionalCommands(metadata.MainModule);
+                    functionalVisualsCapability=ContractAudit.EvaluateFunctionalBlockVisuals(metadata.MainModule);
                     gateCapability=ContractAudit.EvaluateFunctionalEventGate(metadata.MainModule);
                     attachmentCapability=ContractAudit.EvaluateWeaponAttachments(metadata.MainModule);
                     visualCapability=ContractAudit.EvaluateAttachmentVisuals(metadata.MainModule);
@@ -751,7 +753,7 @@ namespace Sevo.Framework.Runtime
                     || bodyEnvironment.Available || atmosphereSampling.Available || terrainTextureOverrides.Available || terrainMaterialRegistration.Available || celestialLayout.Available || galaxyCatalogPublication.Available || terrainPlacement.Available || planetTerrainGeneration.Available || asteroidTerrainGeneration.Available))
                     status.Mode = "experimental-content-hooks";
                 Logger.LogInfo("Assembly diagnostic MVID="+status.AssemblyMvid+"; no identity admission gate. Mode="+status.Mode);
-                status.Capabilities=capabilities.Values.Concat(new[]{functionalCapability,gateCapability,attachmentCapability,
+                status.Capabilities=capabilities.Values.Concat(new[]{functionalCapability,functionalVisualsCapability,gateCapability,attachmentCapability,
                     visualCapability,materialCapability,paintCapability,repeatCapability,defaultPaintCapability,modularCapability,
                     codexCapability, items, itemCodex, itemVisuals, tintedItemSurface, machineRecipes, gathering, recipes, fluids, oreGeneration, oreScanner, oreDiscovery, terrainDepositScanner, terrainDepositNativeHighlights, terrainMaterials,
                     bodyEnvironment, atmosphereSampling, atmospherePositionSampling, atmosphereObservers, terrainTextureOverrides, terrainMaterialRegistration, celestialLayout, galaxyCatalogPreview, galaxyCatalogPublication, terrainPlacement, terrainRadialPlacement, terrainAuthoredSurfacePlacement, terrainMiningDrops, planetTerrainGeneration, asteroidTerrainGeneration, storageConnectors, flushStoragePlacement, selectablePassThrough, nativeBlockVariants, contextActions, inventoryViews, worldSurfaceQuery, terrainAnchors, terrainAnchorAttachments, gridRecovery, wreckClaim, stockWreckClaim, terrainEdits, asteroidTerrainEdits, seatedPoseTargets, dismountPoses, blockAssemblies, shipyardAssemblyEligibility, machineWorkRateModifiers, transferLinks, gridPhysics, gridPointMotion, sublightControl, preparedSublightControl, unpilotedSublightControl, cameraView, mechanismPaths, connectedRails, stockRailTools, gridAttachments, gridDestruction, navigationMarkers, persistentWaypoints, persistentWaypointMap, navigationTargets, logicOutputs, vehicleControl, waypointFlight, paintTools, keybinds, modalMenus, shipInteraction})
@@ -1006,6 +1008,50 @@ namespace Sevo.Framework.Runtime
             return fallback;
         }
 
+        internal static bool FunctionalBlockVisualsAvailable(out string reason)
+        {
+            var report=instance?.status.Capabilities.SingleOrDefault(value=>value.Name=="functionalBlockVisuals");
+            reason=report?.Reason ?? "Native functional block visual and compound collider contracts are unavailable.";
+            return report?.Available==true;
+        }
+
+        internal static PreparedAttachmentVisual? PrepareBlockVisual(string key,VoxelEngine.Brick template,
+            Func<BlockVisualDefinition?> selectVisual,UnityEngine.Bounds? fallbackEnvelope)
+        {
+            var plugin=instance;
+            if(plugin==null) return null;
+            var blockReport=plugin.status.Capabilities.SingleOrDefault(value=>value.Name=="functionalBlockVisuals");
+            var visualReport=plugin.status.Capabilities.Single(value=>value.Name=="attachmentVisuals");
+            try
+            {
+                if(blockReport?.Available!=true) throw new InvalidOperationException(blockReport?.Reason ?? "Functional block visuals are unavailable.");
+                if(!visualReport.Available) throw new InvalidOperationException(visualReport.Reason);
+                var blockVisual=selectVisual();
+                if(blockVisual==null) return null;
+                var visual=blockVisual.ToAttachmentVisual();
+                var envelope=blockVisual.RenderEnvelope ?? fallbackEnvelope;
+                plugin.EnsureAttachmentVisualHook(visualReport);
+                var paintReport=plugin.status.Capabilities.Single(value=>value.Name=="attachmentDefaultPaint");
+                if(!paintReport.Available && (visual.DefaultPaint!=null || visual.PreviewPaint!=null))
+                    plugin.Logger.LogWarning("Using stock paint defaults for "+key+": "+paintReport.Reason);
+                var prepared=new PreparedAttachmentVisual(
+                    AttachmentVisualResources.Prepare(visual,template,key,renderEnvelope:envelope,shiftToEnvelopeCenter:false),
+                    paintReport.Available ? visual : null,envelope,shiftToEnvelopeCenter:false);
+                if(visual.Materials!=null)
+                {
+                    var materialReport=plugin.status.Capabilities.Single(value=>value.Name=="attachmentMaterials");
+                    if(materialReport.Available) plugin.attachmentMaterials.Stage(key,template,visual,prepared);
+                    else plugin.Logger.LogWarning("Using baked material fallbacks for "+key+": "+materialReport.Reason);
+                }
+                return prepared;
+            }
+            catch(Exception exception)
+            {
+                ReportVisualFallback(key,exception.Message);
+                return null;
+            }
+        }
+
         internal static PreparedAttachmentVisual? PrepareAttachmentVisual(string key,VoxelEngine.Brick template,
             Func<WeaponAttachmentVisual?> selectVisual,bool requiresRepeatRendering,UnityEngine.Bounds? renderEnvelope)
         {
@@ -1210,7 +1256,7 @@ namespace Sevo.Framework.Runtime
                     ? "The stock hull contract is unavailable."
                     : definition.PrepareTemplate is { } prepare
                         ? CheckPreparedTemplate(prepare,!definition.RequiresWeaponAttachments || attachmentHarmony!=null,
-                            definition.Kind is not (ContentKind.Ordinary or ContentKind.StorageConnector or ContentKind.NativeBlockVariant))
+                            definition.Kind is not (ContentKind.Ordinary or ContentKind.PreparedBlock or ContentKind.StorageConnector or ContentKind.NativeBlockVariant))
                         : null;
                 if(failure==null)
                 {

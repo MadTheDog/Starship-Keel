@@ -98,14 +98,40 @@ namespace Sevo.Framework.Runtime
                 if(pair.Key>=limits.SafeBrickCapacity || pair.Key>=Brick.BrickProperties.Length || pair.Key>=BrickCollider.Datas.Length
                     || !Brick.BrickProperties[pair.Key].isValid || brick.VoxelMesh==null || brick.VoxelCollider==null
                     || brick.VoxelMaterials==null || brick.VoxelMaterials.Length==0
-                    || brick.VoxelCollider.subShapes==null || brick.VoxelCollider.subShapes.Length!=1)
+                    || brick.VoxelCollider.subShapes==null)
                     throw new InvalidOperationException("Managed brick native resources are incomplete or unsupported: "+pair.Key);
-                if(requireGeometry)
+                if(FunctionalStockTemplate.TryGetCompoundColliderCount(brick,out int expectedSubShapes))
                 {
-                    int shape=(int)brick.colliderShape;
-                    if(!ColliderShapeResources.GeometryDatas.IsCreated || shape<0 || shape>=ColliderShapeResources.GeometryDatas.Length
-                        || ColliderShapeResources.GeometryDatas[shape].vertexCount<=0)
-                        throw new InvalidOperationException("Managed brick stock collision template is unavailable: "+pair.Key);
+                    if(brick.VoxelCollider.subShapes.Length!=expectedSubShapes
+                        || expectedSubShapes<1 || expectedSubShapes>CompoundColliderDefinition.MaxSubShapes)
+                        throw new InvalidOperationException("Managed brick compound collider count mismatch: "+pair.Key);
+                    foreach(var sub in brick.VoxelCollider.subShapes)
+                    {
+                        if(sub.isDynDataActive || !BlockVisualDefinition.IsFinite(sub.bounds.center)
+                            || !BlockVisualDefinition.IsFinite(sub.bounds.size)
+                            || sub.bounds.size.x<=0f || sub.bounds.size.y<=0f || sub.bounds.size.z<=0f)
+                            throw new InvalidOperationException("Managed brick compound sub-shape is invalid: "+pair.Key);
+                        if(requireGeometry)
+                        {
+                            int subShapeId=(int)sub.shape;
+                            if(!ColliderShapeResources.GeometryDatas.IsCreated || subShapeId<0
+                                || subShapeId>=ColliderShapeResources.GeometryDatas.Length
+                                || ColliderShapeResources.GeometryDatas[subShapeId].vertexCount<=0)
+                                throw new InvalidOperationException("Managed brick compound sub-shape geometry is unavailable: "+pair.Key);
+                        }
+                    }
+                }
+                else
+                {
+                    if(brick.VoxelCollider.subShapes.Length!=1)
+                        throw new InvalidOperationException("Managed brick native resources are incomplete or unsupported: "+pair.Key);
+                    if(requireGeometry)
+                    {
+                        int shape=(int)brick.colliderShape;
+                        if(!ColliderShapeResources.GeometryDatas.IsCreated || shape<0 || shape>=ColliderShapeResources.GeometryDatas.Length
+                            || ColliderShapeResources.GeometryDatas[shape].vertexCount<=0)
+                            throw new InvalidOperationException("Managed brick stock collision template is unavailable: "+pair.Key);
+                    }
                 }
             }
         }

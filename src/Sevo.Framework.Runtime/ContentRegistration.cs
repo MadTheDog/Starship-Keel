@@ -22,7 +22,7 @@ namespace Sevo.Framework.Runtime
         { Key=key; Revision=revision; Factory=factory; PrepareTemplate=prepareTemplate; Kind=kind; OwnedRepeat=ownedRepeat; }
     }
 
-    internal enum ContentKind { Ordinary, Functional, AttachmentReceiver, Attachment, ReceiverRepeat, StorageConnector, NativeBlockVariant }
+    internal enum ContentKind { Ordinary, Functional, AttachmentReceiver, Attachment, ReceiverRepeat, StorageConnector, NativeBlockVariant, PreparedBlock }
 
     public sealed class RegistrationCatalog
     {
@@ -78,6 +78,32 @@ namespace Sevo.Framework.Runtime
             Func<Brick?> selectTemplate,Func<FunctionalBlockContext,FunctionalBlockBehavior> behaviorFactory,string codexCategory)
             => RegisterPrepared(ownerId,localName,revision,displayName,selectTemplate,behaviorFactory,null,ContentKind.Functional,
                 codexCategory:RequireCodexCategory(codexCategory));
+
+        /// <summary>
+        /// Declares a functional block with optional custom mesh/material visuals, compound SubShape colliders,
+        /// grid/resize bounds overrides, and native Codex category.
+        /// </summary>
+        public static void RegisterFunctionalBlock(string ownerId,string localName,int revision,string displayName,
+            Func<Brick?> selectTemplate,Func<FunctionalBlockContext,FunctionalBlockBehavior> behaviorFactory,
+            FunctionalBlockOptions options)
+        {
+            if(options==null) throw new ArgumentNullException(nameof(options));
+            var category=options.CodexCategory==null ? null : RequireCodexCategory(options.CodexCategory);
+            RegisterPrepared(ownerId,localName,revision,displayName,selectTemplate,behaviorFactory,null,ContentKind.Functional,
+                codexCategory:category,selectBlockVisual:options.SelectVisual,compoundCollider:options.Collider,gridOptions:options.Grid);
+        }
+
+        /// <summary>
+        /// Declares an ordinary non-command block backed by a stock template with optional custom mesh/material visuals,
+        /// compound SubShape colliders, grid/resize overrides, and native Codex category.
+        /// </summary>
+        public static void RegisterBlock(string ownerId,string localName,int revision,string displayName,
+            Func<Brick?> selectTemplate,FunctionalBlockOptions? options=null)
+        {
+            var category=options?.CodexCategory==null ? null : RequireCodexCategory(options.CodexCategory);
+            RegisterPrepared(ownerId,localName,revision,displayName,selectTemplate,null,null,ContentKind.PreparedBlock,
+                codexCategory:category,selectBlockVisual:options?.SelectVisual,compoundCollider:options?.Collider,gridOptions:options?.Grid);
+        }
 
         /// <summary>Declares a functional receiver using a stock side-slot layout and an explicit set of compatible content keys.</summary>
         public static void RegisterWeaponAttachmentReceiver(string ownerId,string localName,int revision,string displayName,
@@ -168,11 +194,13 @@ namespace Sevo.Framework.Runtime
             Func<Brick?> selectTemplate,Func<FunctionalBlockContext,FunctionalBlockBehavior>? behaviorFactory,
             IReadOnlyCollection<string>? compatibleAttachmentKeys,ContentKind kind,Func<WeaponAttachmentVisual?>? selectVisual=null,
             string? repeatLocalName=null,Func<WeaponAttachmentVisual?>? selectRepeatVisual=null,bool modularSections=false,
-            string? codexCategory=null)
+            string? codexCategory=null,Func<BlockVisualDefinition?>? selectBlockVisual=null,
+            CompoundColliderDefinition? compoundCollider=null,BlockGridOptions? gridOptions=null)
         {
             if (string.IsNullOrWhiteSpace(displayName)) throw new ArgumentException("A display name is required.",nameof(displayName));
             if (selectTemplate==null) throw new ArgumentNullException(nameof(selectTemplate));
-            if (kind!=ContentKind.Attachment && behaviorFactory==null) throw new ArgumentNullException(nameof(behaviorFactory));
+            if (kind is not (ContentKind.Attachment or ContentKind.PreparedBlock) && behaviorFactory==null)
+                throw new ArgumentNullException(nameof(behaviorFactory));
             var key=ownerId+":"+localName;
             FunctionalStockTemplate? template=null;
             var repeatKey=repeatLocalName==null ? null : ownerId+":"+repeatLocalName;
@@ -182,15 +210,18 @@ namespace Sevo.Framework.Runtime
             Catalog.Register(ownerId,localName,revision,id=>
             {
                 var prepared=template ?? throw new InvalidOperationException("Native template was not prepared.");
-                var tab=Plugin.ResolveCodexCategory(codexCategory,UI.Codex.CodexTab.COMMANDS,key);
+                var defaultTab=kind==ContentKind.PreparedBlock ? UI.Codex.CodexTab.HULL_BLOCKS : UI.Codex.CodexTab.COMMANDS;
+                var tab=Plugin.ResolveCodexCategory(codexCategory,defaultTab,key);
                 if(kind==ContentKind.Attachment) return prepared.CreateAttachment(id,displayName,key,tab);
+                if(kind==ContentKind.PreparedBlock) return prepared.CreateOrdinaryBlock(id,displayName,tab);
                 var binding=new FunctionalBinding(key,id,behaviorFactory!,compatibleAttachmentKeys);
                 return prepared.Create(id,displayName,binding,tab);
             },()=>
             {
-                if(!FunctionalStockTemplate.TryPrepare(selectTemplate(),kind,out template,out var reason)) return reason;
+                if(!FunctionalStockTemplate.TryPrepare(selectTemplate(),kind,out template,out var reason,compoundCollider,gridOptions)) return reason;
                 if(ownedRepeat!=null && !template!.TryPrepareRepeat(ownedRepeat.Key,selectRepeatVisual!,modularSections,out reason)) return reason;
                 if(selectVisual!=null && (!modularSections || template!.UsesModularSections)) template!.PrepareVisual(key,selectVisual);
+                if(selectBlockVisual!=null) template!.PrepareBlockVisual(key,selectBlockVisual);
                 return null;
             },kind,ownedRepeat);
         }
