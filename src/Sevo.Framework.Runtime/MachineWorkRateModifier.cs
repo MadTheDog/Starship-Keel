@@ -52,12 +52,14 @@ namespace Sevo.Framework.Runtime
 
         internal static float GetRate(MachineNativeState machine)
         {
-            if (!enabled || machine.Kind != MachineKind.Furnace) return 1f;
+            var generalizedRate = MachineAssemblyModifierService.GetEffectiveModifiers(machine.Placement).WorkRateMultiplier;
+            if (!enabled || machine.Kind != MachineKind.Furnace) return generalizedRate;
             var placement = machine.Placement;
             Modifier? modifier;
             lock (Gate) Attached.TryGetValue((placement.entityID, placement.brickData.instanceId), out modifier);
-            return modifier != null && modifier.Assembly.IsComplete() && modifier.Assembly.MatchesController(placement)
+            var legacyRate = modifier != null && modifier.Assembly.IsComplete() && modifier.Assembly.MatchesController(placement)
                 ? modifier.Multiplier : 1f;
+            return Math.Clamp(legacyRate * generalizedRate, 0.25f, 4f);
         }
 
         private sealed class Modifier : IDisposable

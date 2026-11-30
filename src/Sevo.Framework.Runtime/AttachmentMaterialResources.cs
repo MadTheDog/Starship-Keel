@@ -180,7 +180,7 @@ namespace Sevo.Framework.Runtime
                         stockCount+layer,diffuse.depth+layer,specular.depth+layer);
                 }
                 mesh=AttachmentVisualResources.Prepare(palette.Input,palette.Template,palette.Key,useCustomPalette:true,
-                    renderEnvelope:palette.Fallback.RenderEnvelope);
+                    renderEnvelope:palette.Fallback.RenderEnvelope,shiftToEnvelopeCenter:palette.Fallback.ShiftToEnvelopeCenter);
                 prepared.Add((palette,mesh,rows));
             }
             catch(Exception exception)

@@ -65,11 +65,11 @@ namespace Sevo.Framework.Runtime
                 var click = RequireItemMethod(module, slot, "OnClick", false, none);
                 var drag = RequireItemMethod(module, slot, "StartDraggingItem", false, none);
                 var drop = RequireItemMethod(module, slot, "DropItem", false, none);
-                if (!UsesCodexField(drag, slot, "isFreezed") || !UsesCodexField(drag, "UIItemCursor", "itemDraggedSlot")
-                    || !CallsCodex(drag, "Game.ItemInstanceCommon", "DuplicateItem")
-                    || !CallsCodex(drag, slot, "SetItemStorageId")
-                    || !UsesCodexField(drop, "UIItemCursor", "itemDraggedSlot")
-                    || !CallsCodex(drop, slot, "CanDropToInventory") || !CallsCodex(drop, slot, "SetItemStorageId"))
+                bool directDrag = UsesCodexField(drag, slot, "isFreezed") && UsesCodexField(drag, "UIItemCursor", "itemDraggedSlot")
+                    && CallsCodex(drag, "Game.ItemInstanceCommon", "DuplicateItem") && CallsCodex(drag, slot, "SetItemStorageId")
+                    && UsesCodexField(drop, "UIItemCursor", "itemDraggedSlot") && CallsCodex(drop, slot, "CanDropToInventory")
+                    && CallsCodex(drop, slot, "SetItemStorageId");
+                if (!directDrag && !UsesInventoryActions(module, drag, drop))
                     throw new InvalidOperationException("The native frozen Creative drag or destination validation changed.");
                 var update = RequireItemMethod(module, slot, "Update", false, none);
                 var set = RequireItemMethod(module, slot, "SetItemStorageId", false, none, i32, boolean, boolean);
@@ -128,6 +128,22 @@ namespace Sevo.Framework.Runtime
             {
                 return new CapabilityResult(capability, false, exception.Message);
             }
+        }
+
+        private static bool UsesInventoryActions(ModuleDefinition module, MethodDefinition drag, MethodDefinition drop)
+        {
+            const string handler = "InventorySlotInteraction", actions = "VoxelEngine.InventoryActions";
+            const string item = "Game.ItemInstanceData", predicate = "System.Func`2<Game.ItemInstanceData,System.Boolean>";
+            var click = Method(module, handler, "Local_HandleInventoryClick", true, "System.Void", "ItemSlot", "VoxelEngine.InventoryActionKind", "System.Single");
+            var take = Method(module, actions, "TryTakeItemToCursor", true, "System.Boolean", item + "&", item + "&", "System.Boolean", "System.Boolean");
+            var place = Method(module, actions, "TryPlaceItemFromCursor", true, "System.Boolean", item + "&", item + "&",
+                "System.Nullable`1<VoxelEngine.StorageContainerData>", predicate, "VoxelEngine.StorageContext", "System.Boolean&", "System.Single", "System.Boolean");
+            return click?.HasBody == true && take?.HasBody == true && place?.HasBody == true
+                && CallsCodex(drag, handler, click.Name) && CallsCodex(drop, handler, click.Name)
+                && UsesCodexField(click, "ItemSlot", "isFreezed") && UsesCodexField(click, "UIItemCursor", "itemDraggedSlot")
+                && UsesCodexField(click, "ItemSlot", "canDropItem") && CallsCodex(click, actions, take.Name)
+                && CallsCodex(click, actions, place.Name) && CallsCodex(take, item, "CreateCopyFrom")
+                && CallsCodex(place, actions, "TryGetInsertQuantity") && CallsCodex(click, handler, "SetSlotPayload");
         }
 
         private static bool CodexField(ModuleDefinition module, string owner, string name, string type, bool isStatic) =>

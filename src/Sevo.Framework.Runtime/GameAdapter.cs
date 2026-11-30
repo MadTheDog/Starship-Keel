@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using Manager;
 using Sevo.Framework.Sdk;
 using UI.Codex;
@@ -39,22 +40,35 @@ namespace Sevo.Framework.Runtime
         public static bool IsStockHullAvailable(out string reason) =>
             StockTemplateResources.IsTemplateAvailable(TabHull.HULL_A,out reason);
 
-        public void InitializeManagedResources(NativeRegistrationSession session)
+        public void InitializeManagedResources(NativeRegistrationSession session,NativeLimits limits)
         {
             session.VerifyOwnership();
             foreach (var brick in session.Owned.Values.Cast<Brick>().OrderBy(brick=>!brick.isRepeatBrick))
             {
+                var compound = FunctionalStockTemplate.ColliderFor(brick);
+                if (compound != null && compound.SubShapes.Count > 1)
+                {
+                    var cursor = typeof(BrickCollider).GetField("ShapeCount", BindingFlags.Static | BindingFlags.NonPublic)?.GetValue(null);
+                    if (cursor is not int last || last < limits.ColliderPrimaryCapacity
+                        || (long)last + compound.SubShapes.Count - 1 >= BrickCollider.Datas.Length)
+                        throw new InvalidOperationException("The native compound collider table has insufficient free rows for brick " + brick.brickID);
+                }
                 if (!NativeBlockVariantRegistration.TryLoad(brick) && !StorageConnectorRegistration.TryLoad(brick)
                     && !FunctionalStockTemplate.TryLoad(brick))
                     StockTemplateResources.Load(brick,StockShape.HullTemplate(),legacyHull:true);
             }
         }
-        public ResourceSpace[] AllocationSpaces(NativeLimits limits)
+        public ResourceSpace[] AllocationSpaces(NativeLimits limits) => AllocationSpaces(limits, null);
+
+        public ResourceSpace[] AllocationSpaces(NativeLimits limits, IEnumerable<int>? externalOccupiedBrickIds)
         {
             int capacity=Math.Min(Table.Length,limits.SafeBrickCapacity);
             if(capacity<=2 || !BrickCollider.Datas.IsCreated || BrickCollider.Datas.Length<capacity)
                 throw new InvalidOperationException("Native collider/brick allocation capacity is unavailable.");
-            var occupied=Enumerable.Range(0,capacity).Where(id=>Table[id]!=null).ToArray();
+            var occupied=new HashSet<int>(Enumerable.Range(0,capacity).Where(id=>Table[id]!=null));
+            if(externalOccupiedBrickIds!=null)
+                foreach(var id in externalOccupiedBrickIds)
+                    if(id>=0 && id<capacity) occupied.Add(id);
             // Collision templates are retained as a distinct persistence space, never allocated by this adapter.
             return new[]
             {
@@ -93,14 +107,38 @@ namespace Sevo.Framework.Runtime
                 if(pair.Key>=limits.SafeBrickCapacity || pair.Key>=Brick.BrickProperties.Length || pair.Key>=BrickCollider.Datas.Length
                     || !Brick.BrickProperties[pair.Key].isValid || brick.VoxelMesh==null || brick.VoxelCollider==null
                     || brick.VoxelMaterials==null || brick.VoxelMaterials.Length==0
-                    || brick.VoxelCollider.subShapes==null || brick.VoxelCollider.subShapes.Length!=1)
+                    || brick.VoxelCollider.subShapes==null)
                     throw new InvalidOperationException("Managed brick native resources are incomplete or unsupported: "+pair.Key);
-                if(requireGeometry)
+                if(FunctionalStockTemplate.ColliderFor(brick) is { } compound)
                 {
-                    int shape=(int)brick.colliderShape;
-                    if(!ColliderShapeResources.GeometryDatas.IsCreated || shape<0 || shape>=ColliderShapeResources.GeometryDatas.Length
-                        || ColliderShapeResources.GeometryDatas[shape].vertexCount<=0)
-                        throw new InvalidOperationException("Managed brick stock collision template is unavailable: "+pair.Key);
+                    compound.VerifyNative(brick, limits.ColliderPrimaryCapacity);
+                    foreach(var sub in brick.VoxelCollider.subShapes)
+                    {
+                        if(sub.isDynDataActive || !BlockVisualDefinition.IsFinite(sub.bounds.center)
+                            || !BlockVisualDefinition.IsFinite(sub.bounds.size)
+                            || sub.bounds.size.x<=0f || sub.bounds.size.y<=0f || sub.bounds.size.z<=0f)
+                            throw new InvalidOperationException("Managed brick compound sub-shape is invalid: "+pair.Key);
+                        if(requireGeometry)
+                        {
+                            int subShapeId=(int)sub.shape;
+                            if(!ColliderShapeResources.GeometryDatas.IsCreated || subShapeId<0
+                                || subShapeId>=ColliderShapeResources.GeometryDatas.Length
+                                || ColliderShapeResources.GeometryDatas[subShapeId].vertexCount<=0)
+                                throw new InvalidOperationException("Managed brick compound sub-shape geometry is unavailable: "+pair.Key);
+                        }
+                    }
+                }
+                else
+                {
+                    if(brick.VoxelCollider.subShapes.Length!=1)
+                        throw new InvalidOperationException("Managed brick native resources are incomplete or unsupported: "+pair.Key);
+                    if(requireGeometry)
+                    {
+                        int shape=(int)brick.colliderShape;
+                        if(!ColliderShapeResources.GeometryDatas.IsCreated || shape<0 || shape>=ColliderShapeResources.GeometryDatas.Length
+                            || ColliderShapeResources.GeometryDatas[shape].vertexCount<=0)
+                            throw new InvalidOperationException("Managed brick stock collision template is unavailable: "+pair.Key);
+                    }
                 }
             }
         }

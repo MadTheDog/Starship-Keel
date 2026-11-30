@@ -2,16 +2,16 @@
 
 Use a namespaced content key and register your block through Keel. Let Keel assign the persistent brick ID. Pick a stock template whose placement, collision, and behavior contract matches the block you are creating.
 
-For an attachment or other visual supported by the [attachment API](KEEL-WEAPON-ATTACHMENTS.md), declare its mesh, face material slots, and optional palette through the documented registration calls. Every custom slot needs a valid baked material slot on the stock template. This fallback lets Keel draw the attachment if custom palettes are unavailable. Use stock-backed visuals for block types that have no documented custom palette contract.
+For an attachment or other visual supported by the [attachment API](KEEL-WEAPON-ATTACHMENTS.md), declare its mesh, face material slots, and optional palette through the documented registration calls. Every custom slot needs a valid baked material slot on the stock template. This fallback lets Keel draw the attachment if custom palettes are unavailable. Functional and ordinary managed blocks can also declare a mesh and palette through [functional block options](KEEL-FUNCTIONAL.md).
 
 ## Capability and limitation reference
 
 | Capability | Supported contract | Limit |
 | --- | --- | --- |
 | Custom block identity | Keel assigns persistent IDs to namespaced keys in an opted-in managed profile. | Legacy hardcoded IDs and save migration require separate compatibility work. |
-| Block placement and collision | Use an audited stock template through the block or functional-block API. | Arbitrary native collision geometry is outside this contract. |
+| Block placement and collision | Use an audited stock template through the block or functional-block API. | Managed functional and ordinary blocks may declare bounded static primitive compounds. |
 | Attachment mesh and palette | Declare mesh, face slots, materials, and baked fallbacks through the attachment API. | A custom palette is available only when Keel admits the profile and audits the native bindings. |
-| Ordinary block palette | Use a documented stock-backed template. | This release has no general-purpose custom voxel palette API for ordinary blocks. |
+| Ordinary block palette | Supply a `BlockVisualDefinition` with `RegisterBlock`. | Each custom slot needs a baked template fallback and admitted palette bindings. |
 | Legacy atlas extension | Keep Keel-owned rows and referenced texture bytes at their existing indices. | Keel verifies its owned managed data. It cannot enforce another plugin's private GPU writes or runtime changes after admission. |
 | Save and multiplayer behavior | Validate placement and save/load in an isolated solo profile for the content you ship. | These checks establish neither general blueprint migration nor multiplayer synchronization. |
 

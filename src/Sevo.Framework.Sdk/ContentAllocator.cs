@@ -135,6 +135,9 @@ namespace Sevo.Framework.Sdk
                 if (!seen.Add(request.Key) || !spaces.ContainsKey(request.Kind) || request.Revision < 1)
                     throw new InvalidOperationException("Invalid or duplicate content request: " + request.Key);
             }
+            foreach (var mapping in state.Mappings)
+                if (mapping.Kind == ResourceKind.Brick && spaces[mapping.Kind].IsOccupied(mapping.Id))
+                    throw new InvalidOperationException("Persisted ID occupied: " + mapping.Key + " (" + mapping.Id + "). Restore the saved profile or disable the conflicting package before opening this save.");
             var next = new RegistryState
             {
                 Lineage = state.Lineage,

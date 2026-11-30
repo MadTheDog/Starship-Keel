@@ -84,6 +84,9 @@ namespace Sevo.Framework.Runtime
     {
         private readonly string gameDirectory;
         private readonly string session;
+        private string? lastCharacter;
+        private ulong lastSeed;
+        private string lastSaveLineage = "";
         public string DirectoryPath { get; }
         public Guid ProfileId { get; }
         internal ProfileSession(string stateDirectory, string gameDirectory, string session)
@@ -214,6 +217,76 @@ namespace Sevo.Framework.Runtime
 
         internal void WriteAnchorState(TerrainAnchorState state)
             => AtomicWrite("terrain-anchors.bin", state.Serialize());
+
+        internal string? ReadResearchState(string lineage)
+        {
+            var json = ReadSaveState("research-state", lineage, 4 * 1024 * 1024);
+            if (json != null) ResearchGraph.ParseState(json, Guid.Parse(lineage));
+            return json;
+        }
+
+        internal void WriteResearchState(string lineage, string json)
+        {
+            ResearchGraph.ParseState(json, Guid.Parse(lineage));
+            WriteSaveState("research-state", lineage, json);
+        }
+
+        internal bool TryGetSaveLineage(out string lineage)
+        {
+            lineage = "";
+            // SaveManager exposes managed character/seed fields. Inventory and build callbacks may run
+            // while native jobs own their buffers; these identifiers do not require a native buffer read.
+            if (!Manager.GameloopManager.IsMainThread || !FunctionalCommandState.IsSolo
+                || PlayerState.InLoadingScreen || PlayerState.IsQuittingToDesktopOrTitle
+                || World.PlanetarySystem.InSystemTransition || Manager.Save.PlayerSave_mp.Load_Legacy
+                || SaveManager.playerSave is not { seed: > 0 } save || string.IsNullOrWhiteSpace(SaveManager.CharacterName))
+                return false;
+            var character = SaveManager.CharacterName;
+            var seed = save.seed;
+            if (character != lastCharacter || seed != lastSeed)
+            {
+                lastSaveLineage = SaveLineage(ProfileId, seed, character);
+                lastCharacter = character;
+                lastSeed = seed;
+            }
+            lineage = lastSaveLineage;
+            return true;
+        }
+
+        internal static string SaveLineage(Guid profile, ulong worldSeed, string character)
+        {
+            using var sha = System.Security.Cryptography.SHA256.Create();
+            string identity = profile.ToString("D") + "/" + worldSeed.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/" + character;
+            var hash = sha.ComputeHash(Encoding.UTF8.GetBytes(identity));
+            return new Guid(hash.AsSpan(0, 16)).ToString("D");
+        }
+
+        private static string SaveStateName(string prefix, string lineage)
+        {
+            if (prefix.Length == 0 || prefix.Any(c => (c < 'a' || c > 'z') && c != '-'))
+                throw new ArgumentException("Invalid save state prefix.", nameof(prefix));
+            return prefix + "-" + Guid.ParseExact(lineage, "D").ToString("N");
+        }
+
+        internal FileStream AcquireSaveState(string prefix, string lineage)
+        {
+            ValidateMarker();
+            return new FileStream(Child(SaveStateName(prefix, lineage) + ".lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        }
+
+        internal string? ReadSaveState(string prefix, string lineage, int maxBytes)
+        {
+            ValidateMarker();
+            var path = Child(SaveStateName(prefix, lineage) + ".json");
+            if (!File.Exists(path)) return null;
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (file.Length > maxBytes) throw new InvalidOperationException("Oversized " + prefix + " save state.");
+            using var reader = new StreamReader(file, Encoding.UTF8);
+            return reader.ReadToEnd();
+        }
+
+        internal void WriteSaveState(string prefix, string lineage, string json)
+            => AtomicWrite(SaveStateName(prefix, lineage) + ".json", Encoding.UTF8.GetBytes(json));
 
         internal FileStream AcquireGalaxyCatalogSession()
         {

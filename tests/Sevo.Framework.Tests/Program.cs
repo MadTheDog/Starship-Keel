@@ -26,7 +26,15 @@ if(args.Length>0 && args[0]=="audit") {
   Sevo.Framework.Runtime.ContractAudit.EvaluateTerrainRadialPlacement(current.MainModule),
   Sevo.Framework.Runtime.ContractAudit.EvaluateMachineRecipes(current.MainModule),
   Sevo.Framework.Runtime.ContractAudit.EvaluateStorageConnectors(current.MainModule),
-  Sevo.Framework.Runtime.ContractAudit.EvaluateTerrainMiningDrops(current.MainModule)
+  Sevo.Framework.Runtime.ContractAudit.EvaluateTerrainMiningDrops(current.MainModule),
+  Sevo.Framework.Runtime.ContractAudit.EvaluatePaintTools(current.MainModule),
+  Sevo.Framework.Runtime.ContractAudit.EvaluateKeybinds(current.MainModule),
+  Sevo.Framework.Runtime.ContractAudit.EvaluateModalMenus(current.MainModule),
+  Sevo.Framework.Runtime.ContractAudit.EvaluateShipInteraction(current.MainModule),
+  Sevo.Framework.Runtime.ContractAudit.EvaluateResourceFieldSurvey(current.MainModule),
+  Sevo.Framework.Runtime.ContractAudit.EvaluateMultiIoMachines(current.MainModule),
+  Sevo.Framework.Runtime.ContractAudit.EvaluateResearchUnlockGates(current.MainModule),
+  Sevo.Framework.Runtime.ContractAudit.EvaluateFunctionalBlockVisuals(current.MainModule)
  }) Console.WriteLine($"{capability.Name}: {capability.Available}; {capability.Reason}");
  var functional=Sevo.Framework.Runtime.ContractAudit.EvaluateFunctionalCommands(current.MainModule);
  Console.WriteLine($"{functional.Name}: {functional.Available}; {functional.Reason}");
@@ -121,6 +129,7 @@ checks += GalaxyCatalogPinTests.Run();
 checks += TerrainPlacementTests.Run();
 checks += GridDestructionTests.Run();
 checks += GalaxyCatalogPreEntryTests.Run();
+checks += PaintKeybindModalTests.Run();
 void Check(bool ok,string name) { checks++; if(!ok) throw new Exception(name); }
 void Reject(Action action,string name) { checks++; try { action(); } catch(InvalidOperationException) { return; } throw new Exception(name); }
 ContentRequest R(string key,int revision=1) => new(key,ResourceKind.Brick,revision);
@@ -149,10 +158,10 @@ var game = AssemblyDefinition.ReadAssembly(".refs/game/Assembly-CSharp.dll");
 using(var framework=AssemblyDefinition.ReadAssembly(typeof(Sevo.Framework.Runtime.ContractAudit).Assembly.Location))
 {
  var registrations=framework.MainModule.GetType("Sevo.Framework.Runtime.ContentRegistration").Methods;
- Check(registrations.Count(method=>method.IsPublic && method.Name=="RegisterFunctionalBlock")==2
+ Check(registrations.Count(method=>method.IsPublic && method.Name=="RegisterFunctionalBlock")>=2
   && registrations.Any(method=>method.IsPublic && method.Name=="RegisterFunctionalBlock" && method.Parameters.Count==6
    && method.Parameters.Any(parameter=>parameter.ParameterType.FullName=="System.Func`1<VoxelEngine.Brick>")),
-  "functional registration preserves the caller-selected template API and adds a category overload");
+  "functional registration preserves the caller-selected template API and adds category and options overloads");
  Check(framework.MainModule.GetType("Sevo.Framework.Runtime.StockRepairBeam")==null,
   "the framework must not contain the sample's template policy");
  Check(registrations.Any(method=>method.IsPublic && method.Name=="RegisterWeaponAttachmentReceiver"
@@ -186,6 +195,10 @@ MachineAndMiningAuditTests.Run(game.MainModule, Check);
 NativeBlockVariantAuditTests.Run(game.MainModule, Check);
 GridRecoveryAuditTests.Run(game.MainModule, Check);
 TransferLinkAuditTests.Run(game.MainModule, Check);
+checks += FunctionalBlockVisualsTests.Run(game.MainModule);
+checks += ResearchUnlockTests.Run(game.MainModule);
+checks += MultiIoMachineTests.Run(game.MainModule);
+checks += ResourceFieldSurveyTests.Run(game.MainModule);
 var results = Sevo.Framework.Runtime.ContractAudit.Evaluate(game.MainModule);
 Check(results["packedIds"].Available && results["lifecycle"].Available,"current game contracts");
 var hullField=game.MainModule.GetType("VoxelEngine.TabHull").Fields.Single(field=>field.Name=="HULL_A");
@@ -337,6 +350,7 @@ try {
 } finally { Directory.Delete(temp,true); }
 checks += ExpandedTests.Run();
 checks += RegistrationTests.Run();
+checks += BrickIdConflictTests.Run();
 checks += FunctionalLifetimeTests.Run();
 checks += AttachmentMaterialAuditTests.Run();
 checks += MaterialBindingTests.Run();

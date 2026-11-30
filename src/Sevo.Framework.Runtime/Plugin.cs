@@ -12,7 +12,7 @@ using Sevo.Framework.Sdk;
 
 namespace Sevo.Framework.Runtime
 {
-    [BepInPlugin(Id,"Starship Keel","0.2.3")]
+    [BepInPlugin(Id,"Starship Keel","0.2.4")]
     public sealed class Plugin : BaseUnityPlugin
     {
         public const string Id="local.sevo.modplatform";
@@ -66,6 +66,7 @@ namespace Sevo.Framework.Runtime
                 if(requested && !experimental) Logger.LogWarning("Experimental content requires a valid managed profile/session; factories will not run.");
                 var game=AppDomain.CurrentDomain.GetAssemblies().Single(assembly=>assembly.GetName().Name=="Assembly-CSharp");
                 CapabilityResult functionalCapability;
+                CapabilityResult functionalVisualsCapability;
                 CapabilityResult gateCapability;
                 CapabilityResult attachmentCapability;
                 CapabilityResult visualCapability;
@@ -76,17 +77,20 @@ namespace Sevo.Framework.Runtime
                 CapabilityResult modularCapability;
                 CapabilityResult codexCapability;
                 CapabilityResult recipes;
+                CapabilityResult researchUnlockGates;
                 CapabilityResult items;
                 CapabilityResult contextualItems;
                 CapabilityResult itemCodex;
                 CapabilityResult itemVisuals;
                 CapabilityResult tintedItemSurface;
                 CapabilityResult machineRecipes;
+                CapabilityResult multiIoMachines;
                 CapabilityResult gathering;
                 CapabilityResult fluids;
                 CapabilityResult oreGeneration;
                 CapabilityResult oreScanner;
                 CapabilityResult oreDiscovery;
+                CapabilityResult resourceFieldSurvey;
                 CapabilityResult terrainDepositScanner;
                 CapabilityResult terrainDepositNativeHighlights;
                 CapabilityResult terrainMaterials;
@@ -152,6 +156,10 @@ namespace Sevo.Framework.Runtime
                 CapabilityResult terrainMiningDrops;
                 CapabilityResult planetTerrainGeneration;
                 CapabilityResult asteroidTerrainGeneration;
+                CapabilityResult paintTools;
+                CapabilityResult keybinds;
+                CapabilityResult modalMenus;
+                CapabilityResult shipInteraction;
                 using(var metadata=AssemblyDefinition.ReadAssembly(game.Location))
                 {
                     status.AssemblyMvid=metadata.MainModule.Mvid.ToString("D");
@@ -159,6 +167,7 @@ namespace Sevo.Framework.Runtime
                     status.ContractsValidated=capabilities.Values.All(result=>result.Name=="stockHull" || result.Available);
                     if(status.ContractsValidated) limits=ContractAudit.ReadLimits(metadata.MainModule);
                     functionalCapability=ContractAudit.EvaluateFunctionalCommands(metadata.MainModule);
+                    functionalVisualsCapability=ContractAudit.EvaluateFunctionalBlockVisuals(metadata.MainModule);
                     gateCapability=ContractAudit.EvaluateFunctionalEventGate(metadata.MainModule);
                     attachmentCapability=ContractAudit.EvaluateWeaponAttachments(metadata.MainModule);
                     visualCapability=ContractAudit.EvaluateAttachmentVisuals(metadata.MainModule);
@@ -173,17 +182,20 @@ namespace Sevo.Framework.Runtime
                         : new CapabilityResult("modularReceiverRendering",false,"Native repeat or visual contracts are unavailable.");
                     codexCapability=ContractAudit.EvaluateCodexCategories(metadata.MainModule,out codexMenus);
                     recipes = ContractAudit.EvaluateRecipes(metadata.MainModule);
+                    researchUnlockGates = ContractAudit.EvaluateResearchUnlockGates(metadata.MainModule);
                     items = ContractAudit.EvaluateItems(metadata.MainModule);
                     contextualItems = ContractAudit.EvaluateContextualItems(metadata.MainModule);
                     itemCodex = ContractAudit.EvaluateItemCodex(metadata.MainModule);
                     itemVisuals = ContractAudit.EvaluateItemVisuals(metadata.MainModule);
                     tintedItemSurface = ContractAudit.EvaluateTintedItemSurface(metadata.MainModule);
                     machineRecipes = ContractAudit.EvaluateMachineRecipes(metadata.MainModule);
+                    multiIoMachines = ContractAudit.EvaluateMultiIoMachines(metadata.MainModule);
                     gathering = ContractAudit.EvaluateGathering(metadata.MainModule);
                     fluids = ContractAudit.EvaluateFluids(metadata.MainModule);
                     oreGeneration = ContractAudit.EvaluateOreGeneration(metadata.MainModule);
                     oreScanner = ContractAudit.EvaluateOreScanner(metadata.MainModule);
                     oreDiscovery = ContractAudit.EvaluateOreDiscovery(metadata.MainModule);
+                    resourceFieldSurvey = ContractAudit.EvaluateResourceFieldSurvey(metadata.MainModule);
                     terrainDepositScanner = ContractAudit.EvaluateTerrainDepositScanner(metadata.MainModule);
                     terrainDepositNativeHighlights = ContractAudit.EvaluateTerrainDepositNativeHighlights(metadata.MainModule);
                     terrainMaterials = ContractAudit.EvaluateTerrainMaterialVisuals(metadata.MainModule);
@@ -248,6 +260,10 @@ namespace Sevo.Framework.Runtime
                     terrainMiningDrops = ContractAudit.EvaluateTerrainMiningDrops(metadata.MainModule);
                     planetTerrainGeneration = ContractAudit.EvaluatePlanetTerrainGeneration(metadata.MainModule);
                     asteroidTerrainGeneration = ContractAudit.EvaluateAsteroidTerrainGeneration(metadata.MainModule);
+                    paintTools = ContractAudit.EvaluatePaintTools(metadata.MainModule);
+                    keybinds = ContractAudit.EvaluateKeybinds(metadata.MainModule);
+                    modalMenus = ContractAudit.EvaluateModalMenus(metadata.MainModule);
+                    shipInteraction = ContractAudit.EvaluateShipInteraction(metadata.MainModule);
                     if(attachmentCapability.Available && !FunctionalStockTemplate.DiscoverReceiverTemplates(metadata.MainModule))
                         attachmentCapability=new CapabilityResult(attachmentCapability.Name,false,"No native side-slot receiver layout was found.");
                 }
@@ -260,9 +276,9 @@ namespace Sevo.Framework.Runtime
                     Logger.LogWarning("Experimental brick registration disabled because its native contracts are unavailable.");
                 }
                 InstallBrickLifecycle(game);
-                if(experimental && materialCapability.Available)
+                if(experimental)
                 {
-                    materialCapability=InstallMaterialWorldGuard(game,materialCapability);
+                    materialCapability=InstallContentWorldGuard(game,materialCapability);
                     if(!materialCapability.Available)
                         paintCapability=new CapabilityResult("attachmentPaint",false,materialCapability.Reason);
                 }
@@ -335,6 +351,12 @@ namespace Sevo.Framework.Runtime
                 recipes = InstallContentHook(recipes, "EnableRecipeRegistration", "RECIPES",
                     () => RecipeResources.Install(profile!, recipes, message => Logger.LogWarning(message)),
                     () => RecipeResources.Disable());
+                if (!Available("lifecycle"))
+                    researchUnlockGates = new CapabilityResult(researchUnlockGates.Name, false, "Requires the native resource-ready callback.");
+                researchUnlockGates = InstallContentHook(researchUnlockGates, "EnableResearchUnlockGates", "RESEARCH_UNLOCK_GATES",
+                    () => InstallContentHookPatches(researchUnlockGates,
+                        patches => ResearchRegistration.Install(patches, profile!, message => Logger.LogWarning(message)),
+                        ResearchRegistration.Disable));
                 fluids = InstallContentHook(fluids, "EnableFluidRegistration", "FLUIDS",
                     () => InstallContentHookPatches(fluids, patches =>
                         FluidRegistration.Install(patches, game, profile!, message => Logger.LogWarning(message)),
@@ -347,6 +369,13 @@ namespace Sevo.Framework.Runtime
                     () => InstallContentHookPatches(oreScanner, patches =>
                         OreScannerSnapshots.Install(patches, message => Logger.LogWarning(message)),
                         () => OreScannerSnapshots.Disable()));
+                resourceFieldSurvey = InstallContentHook(resourceFieldSurvey, "EnableResourceFieldSurvey", "RESOURCE_FIELD_SURVEY",
+                    () =>
+                    {
+                        ResourceFieldSurveyService.Enable(profile!, message => Logger.LogWarning(message));
+                        return resourceFieldSurvey;
+                    },
+                    ResourceFieldSurveyService.Disable);
                 terrainDepositScanner = InstallContentHook(terrainDepositScanner, "EnableTerrainDepositScanner", "TERRAIN_DEPOSIT_SCANNER",
                     () => InstallContentHookPatches(terrainDepositScanner, patches =>
                         TerrainDepositScanner.Install(patches, gameObject, message => Logger.LogWarning(message)),
@@ -588,6 +617,18 @@ namespace Sevo.Framework.Runtime
                         BlockAssemblyProvider.Install();
                         return blockAssemblies;
                     }, BlockAssemblyProvider.Disable);
+                if (!Available("lifecycle") || !blockAssemblies.Available)
+                    multiIoMachines = new CapabilityResult(multiIoMachines.Name, false, "Requires native resource readiness and block assemblies.");
+                multiIoMachines = InstallContentHook(multiIoMachines, "EnableMultiIoMachines", "MULTI_IO_MACHINES",
+                    () => InstallContentHookPatches(multiIoMachines, patches =>
+                    {
+                        MultiIoMachineRegistration.Install(patches);
+                        MachineAssemblyModifierService.Install();
+                    }, () =>
+                    {
+                        MultiIoMachineRegistration.Disable();
+                        MachineAssemblyModifierService.Disable();
+                    }));
                 if (shipyardAssemblyEligibility.Available && !blockAssemblies.Available)
                     shipyardAssemblyEligibility = new CapabilityResult(shipyardAssemblyEligibility.Name, false,
                         "Requires the block assembly hook.");
@@ -710,19 +751,39 @@ namespace Sevo.Framework.Runtime
                     return wreckClaim;
                 }, WreckClaimService.Disable);
                 var stockWreckClaim = InstallStockWreckProtection(stockWreckSourceInputs, wreckClaim);
+                paintTools = InstallClientService(paintTools,
+                    () => InstallContentHookPatches(paintTools,
+                        patches => PaintToolService.Install(patches, message => Logger.LogWarning(message)),
+                        PaintToolService.Disable));
+                keybinds = InstallClientService(keybinds, () =>
+                {
+                    KeybindService.Enable(message => Logger.LogWarning(message));
+                    return keybinds;
+                }, KeybindService.Disable);
+                modalMenus = InstallClientService(modalMenus, () =>
+                {
+                    ModalMenuService.Enable(transform, message => Logger.LogWarning(message));
+                    return ModalMenuService.IsAvailable
+                        ? modalMenus
+                        : new CapabilityResult(modalMenus.Name, false, "Native PlayerState.menuActive field could not be bound at runtime.");
+                }, ModalMenuService.Disable);
+                shipInteraction = InstallClientService(shipInteraction,
+                    () => InstallContentHookPatches(shipInteraction,
+                        patches => ShipInteractionService.Install(patches, message => Logger.LogWarning(message)),
+                        ShipInteractionService.Disable));
                 var stationCapabilities = new[] { stationBuyOffers, stationStock, orbitalPoints, modFactions,
                     stationMissions, stationServices, stationTraffic, generatedPoiLoot, surfaceSites };
                 if (!experimental && stationCapabilities.Any(capability => capability.Available))
                     status.Mode = "experimental-content-hooks";
-                if (!experimental && (wreckClaim.Available || cameraView.Available || vehicleControl.Available || waypointFlight.Available || logicOutputs.Available || navigationMarkers.Available || navigationTargets.Available || gridAttachments.Available || gridDestruction.Available || mechanismPaths.Available || gridPhysics.Available || transferLinks.Available || blockAssemblies.Available || shipyardAssemblyEligibility.Available || terrainEdits.Available || seatedPoseTargets.Available || dismountPoses.Available || gridRecovery.Available || worldSurfaceQuery.Available || contextActions.Available || inventoryViews.Available || items.Available || machineRecipes.Available || gathering.Available || recipes.Available || fluids.Available
-                    || oreGeneration.Available || oreScanner.Available || oreDiscovery.Available || terrainMaterials.Available
+                if (!experimental && (wreckClaim.Available || cameraView.Available || vehicleControl.Available || waypointFlight.Available || logicOutputs.Available || navigationMarkers.Available || navigationTargets.Available || gridAttachments.Available || gridDestruction.Available || mechanismPaths.Available || gridPhysics.Available || transferLinks.Available || blockAssemblies.Available || shipyardAssemblyEligibility.Available || terrainEdits.Available || seatedPoseTargets.Available || dismountPoses.Available || gridRecovery.Available || worldSurfaceQuery.Available || contextActions.Available || inventoryViews.Available || items.Available || machineRecipes.Available || multiIoMachines.Available || gathering.Available || recipes.Available || researchUnlockGates.Available || fluids.Available
+                    || oreGeneration.Available || oreScanner.Available || oreDiscovery.Available || resourceFieldSurvey.Available || terrainMaterials.Available
                     || bodyEnvironment.Available || atmosphereSampling.Available || terrainTextureOverrides.Available || terrainMaterialRegistration.Available || celestialLayout.Available || galaxyCatalogPublication.Available || terrainPlacement.Available || planetTerrainGeneration.Available || asteroidTerrainGeneration.Available))
                     status.Mode = "experimental-content-hooks";
                 Logger.LogInfo("Assembly diagnostic MVID="+status.AssemblyMvid+"; no identity admission gate. Mode="+status.Mode);
-                status.Capabilities=capabilities.Values.Concat(new[]{functionalCapability,gateCapability,attachmentCapability,
+                status.Capabilities=capabilities.Values.Concat(new[]{functionalCapability,functionalVisualsCapability,gateCapability,attachmentCapability,
                     visualCapability,materialCapability,paintCapability,repeatCapability,defaultPaintCapability,modularCapability,
-                    codexCapability, items, itemCodex, itemVisuals, tintedItemSurface, machineRecipes, gathering, recipes, fluids, oreGeneration, oreScanner, oreDiscovery, terrainDepositScanner, terrainDepositNativeHighlights, terrainMaterials,
-                    bodyEnvironment, atmosphereSampling, atmospherePositionSampling, atmosphereObservers, terrainTextureOverrides, terrainMaterialRegistration, celestialLayout, galaxyCatalogPreview, galaxyCatalogPublication, terrainPlacement, terrainRadialPlacement, terrainAuthoredSurfacePlacement, terrainMiningDrops, planetTerrainGeneration, asteroidTerrainGeneration, storageConnectors, flushStoragePlacement, selectablePassThrough, nativeBlockVariants, contextActions, inventoryViews, worldSurfaceQuery, terrainAnchors, terrainAnchorAttachments, gridRecovery, wreckClaim, stockWreckClaim, terrainEdits, asteroidTerrainEdits, seatedPoseTargets, dismountPoses, blockAssemblies, shipyardAssemblyEligibility, machineWorkRateModifiers, transferLinks, gridPhysics, gridPointMotion, sublightControl, preparedSublightControl, unpilotedSublightControl, cameraView, mechanismPaths, connectedRails, stockRailTools, gridAttachments, gridDestruction, navigationMarkers, persistentWaypoints, persistentWaypointMap, navigationTargets, logicOutputs, vehicleControl, waypointFlight})
+                    codexCapability, items, itemCodex, itemVisuals, tintedItemSurface, machineRecipes, multiIoMachines, gathering, recipes, researchUnlockGates, fluids, oreGeneration, oreScanner, oreDiscovery, resourceFieldSurvey, terrainDepositScanner, terrainDepositNativeHighlights, terrainMaterials,
+                    bodyEnvironment, atmosphereSampling, atmospherePositionSampling, atmosphereObservers, terrainTextureOverrides, terrainMaterialRegistration, celestialLayout, galaxyCatalogPreview, galaxyCatalogPublication, terrainPlacement, terrainRadialPlacement, terrainAuthoredSurfacePlacement, terrainMiningDrops, planetTerrainGeneration, asteroidTerrainGeneration, storageConnectors, flushStoragePlacement, selectablePassThrough, nativeBlockVariants, contextActions, inventoryViews, worldSurfaceQuery, terrainAnchors, terrainAnchorAttachments, gridRecovery, wreckClaim, stockWreckClaim, terrainEdits, asteroidTerrainEdits, seatedPoseTargets, dismountPoses, blockAssemblies, shipyardAssemblyEligibility, machineWorkRateModifiers, transferLinks, gridPhysics, gridPointMotion, sublightControl, preparedSublightControl, unpilotedSublightControl, cameraView, mechanismPaths, connectedRails, stockRailTools, gridAttachments, gridDestruction, navigationMarkers, persistentWaypoints, persistentWaypointMap, navigationTargets, logicOutputs, vehicleControl, waypointFlight, paintTools, keybinds, modalMenus, shipInteraction})
                     .Concat(stationCapabilities)
                     .Select(result=>new StatusCapability{Name=result.Name,Available=result.Available,Reason=result.Reason}).ToArray();
                 Logger.LogInfo(functionalCapability.Name+": "+functionalCapability.Reason);
@@ -763,7 +824,7 @@ namespace Sevo.Framework.Runtime
                 adapter=new GameAdapter();
                 harmony=new Harmony(Id);
                 if(experimental) StockTemplateResources.Install(harmony,game);
-                Patch(game,"VoxelEngine.Brick","LoadAllResourcesRuntime",nameof(BeforeBricks),nameof(AfterBricks),nameof(NativeFinalizer));
+                Patch(game,"VoxelEngine.Brick","LoadAllResourcesRuntime",nameof(BeforeBricks),nameof(AfterBricks),nameof(NativeFinalizer),postfixPriority:Priority.Last);
                 Patch(game,"Manager.GameResourcesManager","OnGameReload",nameof(BeforeReload),null,nameof(NativeFinalizer));
                 Patch(game,"Manager.GameResourcesManager","OnResourceLoaded",nameof(BeforeReady),nameof(AfterReady),nameof(NativeFinalizer));
                 Patch(game,"Manager.GameResourcesManager","ReleaseResources",nameof(BeforeRelease),null,null);
@@ -813,6 +874,25 @@ namespace Sevo.Framework.Runtime
                 Logger.LogWarning(capability + ": stock source protection failed: " + exception.Message);
                 return new CapabilityResult(capability, false, "Stock source protection failed: " + exception.Message);
             }
+        }
+
+        private CapabilityResult InstallClientService(CapabilityResult capability, Func<CapabilityResult> install, Action? stop = null)
+        {
+            var result = capability;
+            if (capability.Available)
+            {
+                try
+                {
+                    result = install();
+                    if (result.Available && stop != null) contentHookStops.Add(stop);
+                }
+                catch (Exception exception)
+                {
+                    result = new CapabilityResult(capability.Name, false, "Service installation failed. " + exception.Message);
+                }
+            }
+            Logger.LogInfo(result.Name + ": " + result.Reason);
+            return result;
         }
 
         private CapabilityResult InstallContentHook(CapabilityResult capability, string setting, string flag,
@@ -955,6 +1035,50 @@ namespace Sevo.Framework.Runtime
             return fallback;
         }
 
+        internal static bool FunctionalBlockVisualsAvailable(out string reason)
+        {
+            var report=instance?.status.Capabilities.SingleOrDefault(value=>value.Name=="functionalBlockVisuals");
+            reason=report?.Reason ?? "Native functional block visual and compound collider contracts are unavailable.";
+            return report?.Available==true;
+        }
+
+        internal static PreparedAttachmentVisual? PrepareBlockVisual(string key,VoxelEngine.Brick template,
+            Func<BlockVisualDefinition?> selectVisual,UnityEngine.Bounds? fallbackEnvelope)
+        {
+            var plugin=instance;
+            if(plugin==null) return null;
+            var blockReport=plugin.status.Capabilities.SingleOrDefault(value=>value.Name=="functionalBlockVisuals");
+            var visualReport=plugin.status.Capabilities.Single(value=>value.Name=="attachmentVisuals");
+            try
+            {
+                if(blockReport?.Available!=true) throw new InvalidOperationException(blockReport?.Reason ?? "Functional block visuals are unavailable.");
+                if(!visualReport.Available) throw new InvalidOperationException(visualReport.Reason);
+                var blockVisual=selectVisual();
+                if(blockVisual==null) return null;
+                var visual=blockVisual.ToAttachmentVisual();
+                var envelope=blockVisual.RenderEnvelope ?? fallbackEnvelope;
+                plugin.EnsureAttachmentVisualHook(visualReport);
+                var paintReport=plugin.status.Capabilities.Single(value=>value.Name=="attachmentDefaultPaint");
+                if(!paintReport.Available && (visual.DefaultPaint!=null || visual.PreviewPaint!=null))
+                    plugin.Logger.LogWarning("Using stock paint defaults for "+key+": "+paintReport.Reason);
+                var prepared=new PreparedAttachmentVisual(
+                    AttachmentVisualResources.Prepare(visual,template,key,renderEnvelope:envelope,shiftToEnvelopeCenter:false),
+                    paintReport.Available ? visual : null,envelope,shiftToEnvelopeCenter:false);
+                if(visual.Materials!=null)
+                {
+                    var materialReport=plugin.status.Capabilities.Single(value=>value.Name=="attachmentMaterials");
+                    if(materialReport.Available) plugin.attachmentMaterials.Stage(key,template,visual,prepared);
+                    else plugin.Logger.LogWarning("Using baked material fallbacks for "+key+": "+materialReport.Reason);
+                }
+                return prepared;
+            }
+            catch(Exception exception)
+            {
+                ReportVisualFallback(key,exception.Message);
+                return null;
+            }
+        }
+
         internal static PreparedAttachmentVisual? PrepareAttachmentVisual(string key,VoxelEngine.Brick template,
             Func<WeaponAttachmentVisual?> selectVisual,bool requiresRepeatRendering,UnityEngine.Bounds? renderEnvelope)
         {
@@ -1061,12 +1185,18 @@ namespace Sevo.Framework.Runtime
             }
         }
         private bool Available(string name)=>capabilities.TryGetValue(name,out var result) && result.Available;
-        private void Patch(Assembly game,string typeName,string methodName,string? prefix,string? postfix,string? finalizer)
+        private void Patch(Assembly game,string typeName,string methodName,string? prefix,string? postfix,string? finalizer,int? postfixPriority=null)
         {
             var type=game.GetType(typeName,false) ?? throw new InvalidOperationException("Missing patch type: "+typeName);
             var method=AccessTools.Method(type,methodName,Type.EmptyTypes) ?? throw new InvalidOperationException("Missing patch method: "+typeName+"."+methodName);
-            HarmonyMethod? Hook(string? name)=>name==null ? null : new HarmonyMethod(typeof(Plugin).GetMethod(name,BindingFlags.Static|BindingFlags.NonPublic));
-            harmony!.Patch(method,Hook(prefix),Hook(postfix),null,Hook(finalizer),null);
+            HarmonyMethod? Hook(string? name,int? priority=null)
+            {
+                if(name==null) return null;
+                var hook=new HarmonyMethod(typeof(Plugin).GetMethod(name,BindingFlags.Static|BindingFlags.NonPublic));
+                if(priority.HasValue) hook.priority=priority.Value;
+                return hook;
+            }
+            harmony!.Patch(method,Hook(prefix),Hook(postfix,postfixPriority),null,Hook(finalizer),null);
         }
         private void Publish()
         {
@@ -1153,7 +1283,7 @@ namespace Sevo.Framework.Runtime
                     ? "The stock hull contract is unavailable."
                     : definition.PrepareTemplate is { } prepare
                         ? CheckPreparedTemplate(prepare,!definition.RequiresWeaponAttachments || attachmentHarmony!=null,
-                            definition.Kind is not (ContentKind.Ordinary or ContentKind.StorageConnector or ContentKind.NativeBlockVariant))
+                            definition.Kind is not (ContentKind.Ordinary or ContentKind.PreparedBlock or ContentKind.StorageConnector or ContentKind.NativeBlockVariant))
                         : null;
                 if(failure==null)
                 {
@@ -1162,8 +1292,17 @@ namespace Sevo.Framework.Runtime
                 }
                 else Logger.LogWarning("Skipped "+definition.Key+": "+failure);
             }
-            var spaces=adapter!.AllocationSpaces(limits!);
+            var uplinkClaims=UplinkBrickClaims.Read(profile!,Paths.GameRootPath,limits!.SafeBrickCapacity);
+            var externalFixedIds=FixedBrickIdDiscovery.Discover(Paths.PluginPath,limits.SafeBrickCapacity,message=>Logger.LogWarning(message))
+                .Union(uplinkClaims.Keys).OrderBy(id=>id).ToArray();
+            if(externalFixedIds.Length>0)
+                Logger.LogInfo("Reserved "+externalFixedIds.Length+" externally declared fixed brick ID(s) from installed mods: "+string.Join(", ",externalFixedIds));
+            var spaces=adapter!.AllocationSpaces(limits!,externalFixedIds);
             var saved=profile!.ReadRegistry();
+            if(saved!=null)
+                foreach(var mapping in RegistryJson.Read(saved).Mappings)
+                    if(mapping.Kind==ResourceKind.Brick && uplinkClaims.TryGetValue(mapping.Id,out var claimant))
+                        throw new InvalidOperationException($"Saved BrickID {mapping.Id} belongs to {mapping.Key}. Disable conflicting package {claimant} in this profile or use a fresh profile for both mods.");
             var allocator=saved==null ? new ContentAllocator(spaces,profile.ProfileId) : ContentAllocator.FromJson(saved,spaces);
             registration=new NativeRegistrationSession(adapter);
             registration.Commit(admitted,allocator,profile.WriteRegistry);
@@ -1178,8 +1317,9 @@ namespace Sevo.Framework.Runtime
                 paintReport.Reason="Native attachment materials are unavailable.";
                 Logger.LogWarning(materialFailure);
             }
-            adapter.InitializeManagedResources(registration);
+            adapter.InitializeManagedResources(registration,limits!);
             adapter.ValidateResources(registration,limits!,false);
+            ResearchRegistration.PublishBrickKeys(allocator, registration);
             status.RegistrationAdmitted=true;
             status.RegisteredDefinitions=registration.Owned.Count;
             status.RegisteredFunctionalBlocks=admitted.Count(definition=>definition.IsFunctional);
@@ -1261,6 +1401,7 @@ namespace Sevo.Framework.Runtime
         {
             if(instance==null) return;
             StopFunctionalCommands();
+            MachineAssemblyModifierService.ResetWorld();
             instance.status.ResourcesReady=false; instance.resourceChecksPassed=false;
             if(!instance.status.Failed) instance.status.Reason="Native resources are being released; resource readiness cleared.";
             instance.Publish();
@@ -1286,9 +1427,9 @@ namespace Sevo.Framework.Runtime
             }
             catch(Exception exception) {plugin.Fail("Resource ownership/readiness validation failed",exception);if(plugin.experimental) throw;}
         }
-        private CapabilityResult InstallMaterialWorldGuard(Assembly game,CapabilityResult capability)
+        private CapabilityResult InstallContentWorldGuard(Assembly game,CapabilityResult capability)
         {
-            var hooks=new Harmony(Id+".material-world-entry");
+            var hooks=new Harmony(Id+".content-world-entry");
             try
             {
                 var entryPoints=new[] {
@@ -1328,8 +1469,14 @@ namespace Sevo.Framework.Runtime
         private static bool BeforeWorldEntry()
         {
             var plugin=instance;
-            if(plugin==null || plugin.CheckMaterialBindings()) return true;
-            UI.UI_ConfirmationWindow.OpenWindow(plugin.materialConflict!);
+            if(plugin==null || !plugin.experimental) return true;
+            if(!plugin.status.Failed)
+            {
+                try { plugin.registration?.VerifyOwnership(); }
+                catch(Exception exception) { plugin.Fail("Saved BrickID ownership changed before world entry",exception); }
+            }
+            if(!plugin.status.Failed && plugin.CheckMaterialBindings()) return true;
+            UI.UI_ConfirmationWindow.OpenWindow(plugin.materialConflict ?? plugin.status.Reason);
             return false;
         }
 
@@ -1342,6 +1489,8 @@ namespace Sevo.Framework.Runtime
                 if(plugin.experimental) plugin.adapter!.ValidateResources(plugin.registration!,plugin.limits!,true);
             }
             catch(Exception exception) { plugin.Fail("Resource callback changed managed ownership/resources",exception); if(plugin.experimental) throw; return; }
+            plugin.ActivateReadyHook("researchUnlockGates", ResearchRegistration.Activate, ResearchRegistration.Disable);
+            plugin.ActivateReadyHook("multiIoMachines", MultiIoMachineRegistration.Activate, MultiIoMachineRegistration.Disable);
             if(plugin.resourceChecksPassed && plugin.pendingAttachmentGame!=null)
             {
                 plugin.awaitingAttachmentInteraction=true;
@@ -1349,6 +1498,21 @@ namespace Sevo.Framework.Runtime
             }
             plugin.FinishReadiness();
         }
+        private void ActivateReadyHook(string name, Action activate, Action disable)
+        {
+            var capability = status.Capabilities.FirstOrDefault(entry => entry.Name == name);
+            if (capability?.Available != true) return;
+            try { activate(); }
+            catch (Exception error)
+            {
+                capability.Available = false;
+                capability.Reason = "Resource-ready installation failed: " + error.GetBaseException().Message;
+                try { disable(); }
+                catch (Exception cleanup) { Logger.LogError(name + " cleanup failed: " + cleanup); }
+                Logger.LogWarning(name + ": " + error);
+            }
+        }
+
         private void FinishReadiness()
         {
             status.ResourcesReady=resourceChecksPassed && !status.Failed;

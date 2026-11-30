@@ -56,6 +56,7 @@ namespace Sevo.Framework.Runtime
         private static void ResetCycle()
         {
             MachineWorkRateModifier.ResetWorld();
+            MachineAssemblyModifierService.ResetWorld();
             recipes = null;
             completedDelta = 0f;
             Active.Clear();
