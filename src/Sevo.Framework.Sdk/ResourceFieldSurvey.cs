@@ -224,7 +224,7 @@ namespace Sevo.Framework.Sdk
     }
 
     /// <summary>
-    /// Durable per-profile store keyed by <c>(systemSeed, bodyId, providerKey, siteKey)</c> tracking discovery,
+    /// Durable per-save store keyed by <c>(systemSeed, bodyId, providerKey, siteKey)</c> tracking discovery,
     /// anchored extractor counts, and extracted reserve totals without mutating terrain voxels.
     /// </summary>
     public sealed class ResourceSiteStateStore
@@ -270,7 +270,9 @@ namespace Sevo.Framework.Sdk
             if (!double.IsFinite(extractedAmount) || extractedAmount < 0d)
                 throw new ArgumentOutOfRangeException(nameof(extractedAmount), "Extracted amount must be finite and non-negative.");
             var entry = GetOrCreate(systemSeed, bodyId, providerKey, siteKey);
-            entry.ExtractedTotal += extractedAmount;
+            double total = entry.ExtractedTotal + extractedAmount;
+            if (!double.IsFinite(total)) throw new ArgumentOutOfRangeException(nameof(extractedAmount), "Accumulated yield must be finite.");
+            entry.ExtractedTotal = total;
             return ToSnapshot(systemSeed, bodyId, providerKey, siteKey, entry);
         }
 
@@ -304,20 +306,22 @@ namespace Sevo.Framework.Sdk
         public void LoadFromJson(string json)
         {
             var doc = ParseDocument(json, Lineage);
-            entries.Clear();
+            var restored = new Dictionary<(ulong, ulong, string, string), MutableState>();
             foreach (var rec in doc.Sites)
             {
                 ValidateSiteIdentity(rec.ProviderKey, rec.SiteKey);
-                if (rec.AnchoredExtractors < 0 || !double.IsFinite(rec.ExtractedTotal) || rec.ExtractedTotal < 0d)
+                if (rec.AnchoredExtractors < 0 || rec.AnchoredExtractors > 10_000 || !double.IsFinite(rec.ExtractedTotal) || rec.ExtractedTotal < 0d)
                     throw new InvalidOperationException("Invalid resource site record for " + rec.ProviderKey + "/" + rec.SiteKey);
-                entries[(rec.SystemSeed, rec.BodyId, rec.ProviderKey, rec.SiteKey)] = new MutableState
+                if (!restored.TryAdd((rec.SystemSeed, rec.BodyId, rec.ProviderKey, rec.SiteKey), new MutableState
                 {
                     Discovered = rec.Discovered,
                     AnchoredExtractors = rec.AnchoredExtractors,
                     ExtractedTotal = rec.ExtractedTotal,
                     CustomTag = rec.CustomTag != null ? ValidateTag(rec.CustomTag) : null
-                };
+                })) throw new InvalidOperationException("Duplicate resource site state record.");
             }
+            entries.Clear();
+            foreach (var pair in restored) entries.Add(pair.Key, pair.Value);
         }
 
         public static ResourceSiteStoreDocument ParseDocument(string json, Guid expectedLineage)
@@ -401,12 +405,14 @@ namespace Sevo.Framework.Sdk
         {
             if (body == null) throw new ArgumentNullException(nameof(body));
             var all = new List<ResourceSiteRecord>();
-            foreach (var pair in providers)
+            foreach (var pair in providers.ToArray())
             {
                 try
                 {
                     var produced = pair.Value(body);
                     if (produced == null) continue;
+                    if (produced.Count > MaxSitesPerBodyPerProvider)
+                        throw new InvalidOperationException("Provider exceeded the site limit per body.");
                     var seen = new HashSet<string>(StringComparer.Ordinal);
                     int accepted = 0;
                     foreach (var site in produced.OrderBy(s => s?.SiteKey ?? "", StringComparer.Ordinal))

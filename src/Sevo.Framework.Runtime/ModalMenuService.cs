@@ -87,7 +87,11 @@ namespace Sevo.Framework.Runtime
             if (string.IsNullOrWhiteSpace(ownerId)) throw new ArgumentException("Owner ID is required.", nameof(ownerId));
             if (string.IsNullOrWhiteSpace(menuName)) throw new ArgumentException("Menu name is required.", nameof(menuName));
 
+            // Dispose a displaced lease before installing another owner.
+            activeLease?.Release();
             GameObject? ownerObject = null;
+            UITemplateWindow? window = null;
+            bool previousBlock = PlayerState.BlockActivate;
             try
             {
                 // Keep the visual GameObject inactive because UITemplateWindow expects a prefab hierarchy when active;
@@ -95,9 +99,8 @@ namespace Sevo.Framework.Runtime
                 ownerObject = new GameObject(menuName, typeof(RectTransform));
                 ownerObject.SetActive(false);
                 ownerObject.transform.SetParent(hostParent, false);
-                var window = ownerObject.AddComponent<UITemplateWindow>();
+                window = ownerObject.AddComponent<UITemplateWindow>();
 
-                bool previousBlock = PlayerState.BlockActivate;
                 PlayerState.SetInMenu(window, true);
                 if (blockActivate) PlayerState.BlockActivate = true;
 
@@ -107,6 +110,11 @@ namespace Sevo.Framework.Runtime
             }
             catch (Exception exception)
             {
+                if (window != null && activeMenuField != null && ReferenceEquals(activeMenuField.GetValue(null), window))
+                {
+                    PlayerState.SetInMenu(window, false);
+                    PlayerState.BlockActivate = previousBlock;
+                }
                 if (ownerObject != null) UnityEngine.Object.Destroy(ownerObject);
                 report?.Invoke("ModalMenuService.TryAcquire failed for " + ownerId + ": " + exception.Message);
                 return false;

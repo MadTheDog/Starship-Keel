@@ -2,6 +2,10 @@
 
 ## 0.2.4
 
+- Add managed research and schematic gates, multi-input/output machine recipes and assembly modifiers, and save-scoped resource survey state.
+- Support custom visual meshes, palettes, and declared collider primitives on compatible managed blocks. Reserve legacy fixed brick IDs during allocation and retain existing saved mappings and tombstones.
+- Recognize the 26w48a Creative inventory action path when auditing item Codex entries.
+
 - Add reusable client services for paint tools and palettes (`PaintToolService`, `PaintColor32`, `PaintPaletteDefinition`), native Settings → Controls keybinds (`KeybindService`), native modal menu focus ownership (`ModalMenuService`), and ship piloting targeting & F-menu contextual actions (`ShipInteractionService`) with per-feature contract audits (`paintTools`, `keybinds`, `modalMenus`, `shipInteraction`) and unit tests. See [KEEL-PAINT-AND-UI.md](docs/KEEL-PAINT-AND-UI.md).
 - Use `AccessTools.StructFieldRefAccess` for `CrusherCommandData` and `FurnaceCommandData` slot ID fields in `MachineNativeState` so `Sevo.Framework.Runtime` builds cleanly against Steam build 26882366 / 26w48a while keeping 0.2.x compatibility.
 

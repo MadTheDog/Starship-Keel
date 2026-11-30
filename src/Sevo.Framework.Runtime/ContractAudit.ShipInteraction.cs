@@ -35,6 +35,9 @@ namespace Sevo.Framework.Runtime
                     throw new InvalidOperationException("Native HUD_TrackingWidgetResources.datas array changed.");
 
                 if (!Field(module, trackingData, "transformId", "System.Int32", false)
+                    || !Field(module, trackingData, "elementId", "System.Int32", false)
+                    || !Field(module, trackingData, "starDataSeed", "Unity.Mathematics.uint2", false)
+                    || !Field(module, trackingData, "starDataSector", "Vector3i", false)
                     || !Field(module, trackingData, "targetType", "UI.TargetType", false)
                     || !Field(module, trackingData, "isWaypoint", "System.Int32", false)
                     || !Field(module, trackingData, "isDistress", "System.Int32", false)

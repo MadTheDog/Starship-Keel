@@ -108,11 +108,20 @@ internal static class ResourceFieldSurveyTests
             File.WriteAllText(Path.Combine(stateDir, "sevo-runtime-profile.json"),
                 "{\"schemaVersion\":1,\"profileId\":\"" + lineage.ToString("D") + "\",\"gameDirectory\":\"" + temp.Replace("\\", "\\\\") + "\"}");
             var session = ProfileProtocol.Open(stateDir, temp, "survey-nonce");
-            Check(session.ReadResourceSiteState() == null, "fresh profile has no resource-sites.json");
-            session.WriteResourceSiteState(json);
-            Check(session.ReadResourceSiteState() == json, "profile persists and reloads resource-sites.json atomically");
-            Reject(() => session.WriteResourceSiteState(new ResourceSiteStateStore(Guid.NewGuid()).SaveToJson()),
-                "profile rejects resource site state with another lineage");
+            string saveA = ProfileSession.SaveLineage(lineage, 17, "Ada");
+            string saveB = ProfileSession.SaveLineage(lineage, 17, "Bryn");
+            string saveC = ProfileSession.SaveLineage(lineage, 18, "Ada");
+            Check(saveA != saveB && saveA != saveC, "character and seed each isolate resource site state");
+            var sites = new ResourceSiteStateStore(Guid.Parse(saveA));
+            sites.MarkDiscovered(777, 101, "example.deepmining:seams", "seam-north");
+            session.WriteSaveState("resource-sites", saveA, sites.SaveToJson());
+            var reopened = ProfileProtocol.Open(stateDir, temp, "new-nonce");
+            Check(ResourceFieldSurveyService.LoadStore(reopened, saveA).GetState(777, 101, "example.deepmining:seams", "seam-north").Discovered,
+                "reopened save retains discoveries");
+            Check(!ResourceFieldSurveyService.LoadStore(reopened, saveB).GetState(777, 101, "example.deepmining:seams", "seam-north").Discovered,
+                "second character with same seed and provider starts undiscovered");
+            session.WriteSaveState("resource-sites", saveC, sites.SaveToJson());
+            Reject(() => ResourceFieldSurveyService.LoadStore(reopened, saveC), "reject state copied from another save");
         }
         finally { Directory.Delete(temp, true); }
 

@@ -6,6 +6,12 @@ namespace Sevo.Framework.Runtime
 {
     public static partial class ContractAudit
     {
+        internal static bool HasManagedSaveIdentity(ModuleDefinition module)
+            => Field(module, "SaveManager", "playerSave", "Manager.Save.PlayerSave_mp", true)
+                && Method(module, "SaveManager", "get_CharacterName", true, "System.String")?.IsPublic == true
+                && Method(module, "Manager.Save.PlayerSave_mp", "get_seed", false, "System.UInt64")?.IsPublic == true
+                && Field(module, "Manager.Save.PlayerSave_mp", "Load_Legacy", "System.Boolean", true);
+
         /// <summary>
         /// Validates the native star-system and celestial-body metadata contracts used by
         /// deterministic body/system resource field providers and multi-range survey queries.
@@ -18,7 +24,7 @@ namespace Sevo.Framework.Runtime
             const string star = "World.StarData";
             try
             {
-                if (!Field(module, system, "CurrentStarData", star, true)
+                if (!HasManagedSaveIdentity(module) || !Field(module, system, "CurrentStarData", star, true)
                     || !Field(module, system, "SolarBodies", "System.Collections.Generic.List`1<" + body + ">", true)
                     || !Field(module, system, "InSystemTransition", "System.Boolean", true)
                     || !Field(module, star, "seed", "System.UInt64", false)

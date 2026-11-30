@@ -38,7 +38,9 @@ Keel 0.2.4 adds reusable client services for [paint tools and palettes, native S
 
 See the experimental [grid attachment requests](docs/KEEL-GRID-ATTACHMENTS.md), [grid destruction notifications](docs/KEEL-GRID-DESTRUCTION.md), [navigation and vehicle assistance](docs/KEEL-NAVIGATION.md), [sublight control leases](docs/KEEL-SUBLIGHT-CONTROL.md), [camera follow leases](docs/KEEL-CAMERA-VIEW.md), [logic outputs](docs/KEEL-LOGIC-OUTPUTS.md), and the separate [HoverRail guide sample](samples/Example.HoverRailGuide/README.md).
 
-The test target is Windows x64 Mono, **Steam build 26451593 / 26w45a**, Unity **6000.6.6f1**. Keel evaluates required methods, layouts, and lifecycle hooks at runtime. Its BepInEx plugin ID is `local.sevo.modplatform`.
+See the [research gates](docs/KEEL-RESEARCH.md), [multi-input/output machines](docs/KEEL-MULTI-IO-MACHINES.md), [resource fields and surveys](docs/KEEL-RESOURCE-FIELDS.md), and [managed block visuals](docs/KEEL-FUNCTIONAL.md) guides for the 0.2.4 registration contracts. Mods using these additions require Keel 0.2.4 or later in the 0.2 series.
+
+The test target is Windows x64 Mono, **Steam builds 26451593 / 26w45a and 26882366 / 26w48a**, Unity **6000.6.6f1**. Keel evaluates required methods, layouts, and lifecycle hooks at runtime. Its BepInEx plugin ID is `local.sevo.modplatform`.
 
 See the [framework API](docs/FRAMEWORK.md), [examples](samples/README.md), and [changelog](CHANGELOG.md).
 

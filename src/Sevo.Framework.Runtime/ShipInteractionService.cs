@@ -273,7 +273,9 @@ namespace Sevo.Framework.Runtime
             try
             {
                 var ship = HUD_TargetManager.Spaceship;
+                var targetId = HUD_TargetManager.CurrentTargetId;
                 var currentTarget = HUD_TargetManager.CurrentTarget;
+                var targetEntity = currentTarget.IsEntity ? currentTarget.GetEntity() : null;
                 var actions = new List<Action>();
                 var sb = new StringBuilder();
                 currentTarget.BuildContextualMenu(actions, sb, ship);
@@ -288,14 +290,27 @@ namespace Sevo.Framework.Runtime
                 {
                     string raw = i < lines.Length ? lines[i].Trim() : $"Action {i + 1}";
                     string clean = CleanActionLabel(raw);
-                    var action = actions[i];
+                    int menuIndex = i;
+                    var actionMethod = actions[i].Method;
                     result.Add(new ShipContextualAction(clean, raw, () =>
                     {
                         try
                         {
-                            // Re-verify live piloting state before invoking native contextual action
-                            if (!IsPilotingSpaceship) return;
-                            action();
+                            if (!IsPilotingSpaceship || !ReferenceEquals(ship, HUD_TargetManager.Spaceship)
+                                || targetId != HUD_TargetManager.CurrentTargetId || menuIndex >= lines.Length) return;
+                            var live = HUD_TargetManager.CurrentTarget;
+                            if (live.targetType != currentTarget.targetType || live.transformId != currentTarget.transformId
+                                || live.elementId != currentTarget.elementId || !live.starDataSeed.Equals(currentTarget.starDataSeed)
+                                || !live.starDataSector.Equals(currentTarget.starDataSector) || live.IsHidden
+                                || (live.IsEntity && !ReferenceEquals(targetEntity, live.GetEntity()))) return;
+
+                            var available = new List<Action>();
+                            var menu = new StringBuilder();
+                            live.BuildContextualMenu(available, menu, ship);
+                            var labels = menu.ToString().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                            if (menuIndex < available.Count && menuIndex < labels.Length && available[menuIndex].Method == actionMethod &&
+                                string.Equals(labels[menuIndex].Trim(), raw, StringComparison.Ordinal))
+                                available[menuIndex]();
                         }
                         catch (Exception ex)
                         {

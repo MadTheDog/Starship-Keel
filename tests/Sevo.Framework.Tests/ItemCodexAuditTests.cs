@@ -41,8 +41,10 @@ internal static class ItemCodexAuditTests
         finally { bricks.Operand = fieldReference; }
 
         var drag = native.GetType("ItemSlot").Methods.Single(method => method.Name == "StartDraggingItem");
-        var duplicate = drag.Body.Instructions.Single(instruction => instruction.Operand is MethodReference method
-            && method.Name == "DuplicateItem");
+        var duplicate = drag.Body.Instructions.SingleOrDefault(instruction => instruction.Operand is MethodReference method
+            && method.Name == "DuplicateItem") ?? native.GetType("VoxelEngine.InventoryActions").Methods
+            .Single(method => method.Name == "TryTakeItemToCursor").Body.Instructions.First(instruction =>
+                instruction.Operand is MethodReference target && target.Name == "CreateCopyFrom");
         var duplicateOpcode = duplicate.OpCode;
         duplicate.OpCode = OpCodes.Nop;
         try { Assert(false, "Native Creative drag loses frozen item duplication"); }

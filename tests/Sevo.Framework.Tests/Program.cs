@@ -30,7 +30,11 @@ if(args.Length>0 && args[0]=="audit") {
   Sevo.Framework.Runtime.ContractAudit.EvaluatePaintTools(current.MainModule),
   Sevo.Framework.Runtime.ContractAudit.EvaluateKeybinds(current.MainModule),
   Sevo.Framework.Runtime.ContractAudit.EvaluateModalMenus(current.MainModule),
-  Sevo.Framework.Runtime.ContractAudit.EvaluateShipInteraction(current.MainModule)
+  Sevo.Framework.Runtime.ContractAudit.EvaluateShipInteraction(current.MainModule),
+  Sevo.Framework.Runtime.ContractAudit.EvaluateResourceFieldSurvey(current.MainModule),
+  Sevo.Framework.Runtime.ContractAudit.EvaluateMultiIoMachines(current.MainModule),
+  Sevo.Framework.Runtime.ContractAudit.EvaluateResearchUnlockGates(current.MainModule),
+  Sevo.Framework.Runtime.ContractAudit.EvaluateFunctionalBlockVisuals(current.MainModule)
  }) Console.WriteLine($"{capability.Name}: {capability.Available}; {capability.Reason}");
  var functional=Sevo.Framework.Runtime.ContractAudit.EvaluateFunctionalCommands(current.MainModule);
  Console.WriteLine($"{functional.Name}: {functional.Available}; {functional.Reason}");
