@@ -304,6 +304,9 @@ namespace Sevo.Framework.Sdk
         private MultiIoMachineRecipe? activeRecipe;
         private float progress;
 
+        internal static bool GridHasPower(float stored, bool stalled, bool loading, bool destroyed) =>
+            float.IsFinite(stored) && stored > 0f && !stalled && !loading && !destroyed;
+
         public string? ActiveRecipeKey => activeRecipe?.Key;
         public float Progress => progress;
 

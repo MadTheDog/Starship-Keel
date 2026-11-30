@@ -144,6 +144,12 @@ internal static class MultiIoMachineTests
             && port.GetAvailableItemCount("example.chem:sulfur-slag") == 5,
             "4 cycles at 1.25x yield deterministically produce 5 items via fractional carryover");
 
+        Check(MachineProcessRunner.GridHasPower(8000f, false, false, false)
+            && !MachineProcessRunner.GridHasPower(0f, false, false, false)
+            && !MachineProcessRunner.GridHasPower(8000f, true, false, false)
+            && !MachineProcessRunner.GridHasPower(8000f, false, true, false)
+            && !MachineProcessRunner.GridHasPower(8000f, false, false, true),
+            "unattended grid accepts stored energy and refuses stalled, empty, loading or destroyed grids");
         var changedRecipe = new MultiIoMachineRecipe("example.chem", "hydro-cracking", reactorRecipe.MachineClassKey, 4f,
             itemInputs: reactorRecipe.ItemInputs, fluidInputs: reactorRecipe.FluidInputs,
             itemOutputs: new[] { new MachineItemStack("example.chem:other-output", 10) });

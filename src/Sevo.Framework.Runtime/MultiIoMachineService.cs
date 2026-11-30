@@ -73,7 +73,8 @@ namespace Sevo.Framework.Runtime
             var systems = EntitySystemResources.datas;
             if (entityIndex <= 0 || !systems.IsCreated || entityIndex >= systems.Length) return false;
             var data = systems[entityIndex];
-            return data.IsOnline && !data.IsStalled && !data.isDestroyed;
+            // IsOnline tracks vehicle control. A stationary factory can have power with no pilot.
+            return MachineProcessRunner.GridHasPower(data.powerStored, data.IsStalled, data.isLoading, data.isDestroyed);
         }
 
         /// <summary>

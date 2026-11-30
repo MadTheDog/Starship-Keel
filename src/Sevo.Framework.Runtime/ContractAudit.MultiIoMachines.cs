@@ -40,7 +40,8 @@ namespace Sevo.Framework.Runtime
                 if (!Field(module, systemResources, "datas", "Unity.Collections.NativeList`1<" + systemData + ">", true)
                     || !Field(module, systemData, "powerConsumedFromJobs", "System.Single", false)
                     || !Field(module, systemData, "heatProducedFromJobs", "System.Single", false)
-                    || !Field(module, systemData, "IsOnline", "System.Boolean", false)
+                    || !Field(module, systemData, "powerStored", "System.Single", false)
+                    || !Field(module, systemData, "isLoading", "System.Boolean", false)
                     || !Field(module, systemData, "isDestroyed", "System.Boolean", false)
                     || Method(module, systemData, "get_IsStalled", false, "System.Boolean") == null
                     || Method(module, "VoxelEngine.StorageCommon", "get_CONTEXT", true, "VoxelEngine.StorageContext") == null)

@@ -2,7 +2,7 @@
 
 Enable `EnableMultiIoMachines` and `EnableBlockAssemblies` in a managed solo profile. Declare recipes during your dependent plugin's Awake. Registration closes after native resources are ready.
 
-A `MultiIoMachineRecipe` specifies a durable recipe key and machine class, up to eight item inputs and outputs and four fluid inputs and outputs, duration, power demand, and heat generation. The processor reserves every input before work starts, pauses on a stalled or offline grid, and waits for space for the complete output batch. Per-item fractional yield carries into subsequent cycles.
+A `MultiIoMachineRecipe` specifies a durable recipe key and machine class, up to eight item inputs and outputs and four fluid inputs and outputs, duration, power demand, and heat generation. An unattended grid can run a machine from stored power. The processor reserves every input before work starts, pauses when the grid is stalled or lacks stored energy, and waits for space for the complete output batch. Per-item fractional yield carries into subsequent cycles.
 
 ## Stock machines
 

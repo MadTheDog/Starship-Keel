@@ -22,6 +22,7 @@ namespace Sevo.Framework.ProgressionProbe
         private void Awake()
         {
             DeclareMachineFixture();
+            DeclarePlacementFixture();
             ResearchRegistration.Register(new ResearchNodeDefinition(Owner, "analysis", "Fixture analysis", "",
                 new[] { new ResearchRequirement(Input, 2) }, gatedStockSchematicIds: new[] { 42 }, gatedBrickKeys: new[] { Owner + ":locked" }));
             MultiIoMachineRegistration.RegisterRecipe(new MultiIoMachineRecipe(Owner, "analysis-run", Class, 5f,
@@ -33,6 +34,7 @@ namespace Sevo.Framework.ProgressionProbe
         private void Update()
         {
             RunMachineFixture();
+            RunPlacementFixture();
             if (!reported && ResearchRegistration.IsAvailable && MultiIoMachineRegistration.IsAvailable)
             {
                 reported = true;
