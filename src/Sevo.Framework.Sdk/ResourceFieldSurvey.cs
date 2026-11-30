@@ -251,9 +251,10 @@ namespace Sevo.Framework.Sdk
 
         public ResourceSiteStateSnapshot MarkDiscovered(ulong systemSeed, ulong bodyId, string providerKey, string siteKey, string? customTag = null)
         {
+            if (customTag != null) customTag = ValidateTag(customTag);
             var entry = GetOrCreate(systemSeed, bodyId, providerKey, siteKey);
             entry.Discovered = true;
-            if (customTag != null) entry.CustomTag = ValidateTag(customTag);
+            if (customTag != null) entry.CustomTag = customTag;
             return ToSnapshot(systemSeed, bodyId, providerKey, siteKey, entry);
         }
 

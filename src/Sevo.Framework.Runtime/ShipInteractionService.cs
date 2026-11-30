@@ -479,7 +479,13 @@ namespace Sevo.Framework.Runtime
                     blockedReason = "Cannot exit spaceship during Lightcruise outside artificial gravity.";
                     return false;
                 }
-                Dependency.PlayerManager?.MultiTool?.ActionActivate?.ExitYoke();
+                var controller = Dependency.PlayerManager?.MultiTool?.ActionActivate;
+                if (controller == null)
+                {
+                    blockedReason = "The local pilot has no active yoke controller.";
+                    return false;
+                }
+                controller.ExitYoke();
                 return true;
             }
             catch (Exception exception)

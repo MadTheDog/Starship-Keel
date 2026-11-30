@@ -39,6 +39,10 @@ internal static class ResourceFieldSurveyTests
         // 2. Deterministic providers, broad system scan (no exact coordinates), and directional orbital/local scan.
         var lineage = Guid.NewGuid();
         var store = new ResourceSiteStateStore(lineage);
+        var beforeInvalid = store.SaveToJson();
+        Reject(() => store.MarkDiscovered(777, 101, "example.deepmining:seams", "bad-tag", new string('x', 1024)),
+            "oversized discovery tag");
+        Check(store.SaveToJson() == beforeInvalid, "rejected discovery leaves the save unchanged");
         var registry = new ResourceFieldRegistry();
         registry.RegisterProvider("example.deepmining", "seams", body =>
         {
