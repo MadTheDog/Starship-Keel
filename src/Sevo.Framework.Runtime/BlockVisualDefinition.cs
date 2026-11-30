@@ -135,19 +135,64 @@ namespace Sevo.Framework.Runtime
             Bounds? boundsOverride = null, Bounds? boundsCulling = null)
         {
             if (subShapes == null) throw new ArgumentNullException(nameof(subShapes));
-            var list = subShapes.ToArray();
-            if (list.Length < 1 || list.Length > MaxSubShapes)
-                throw new ArgumentOutOfRangeException(nameof(subShapes), $"Compound colliders require between 1 and {MaxSubShapes} sub-shapes.");
+            var list = subShapes.Take(MaxSubShapes + 1).ToArray();
+            CompoundColliderValidation.ValidateCount(list.Length, nameof(subShapes));
             if (list.Any(item => item == null))
                 throw new ArgumentException("Compound collider sub-shapes cannot contain null entries.", nameof(subShapes));
             SubShapes = Array.AsReadOnly(list);
             BoundsOverride = BlockVisualDefinition.ValidateOptionalBounds(boundsOverride, nameof(boundsOverride));
             BoundsCulling = BlockVisualDefinition.ValidateOptionalBounds(boundsCulling, nameof(boundsCulling));
+            var envelope = list[0].Bounds;
+            for (int index = 1; index < list.Length; index++) envelope.Encapsulate(list[index].Bounds);
+            ColliderBounds = BoundsOverride ?? envelope;
+            BlockVisualDefinition.ValidateBounds(ColliderBounds, nameof(boundsOverride));
+            if (list.Length == 1 && !ColliderBounds.Equals(list[0].Bounds))
+                throw new ArgumentException("A single primitive uses its own bounds as the native root bounds.", nameof(boundsOverride));
+            if (list.Any(part => !ColliderBounds.Contains(part.Bounds.min) || !ColliderBounds.Contains(part.Bounds.max)))
+                throw new ArgumentException("The collider bounds must enclose all declared primitives.", nameof(boundsOverride));
         }
 
         public IReadOnlyList<CompoundColliderSubShape> SubShapes { get; }
         public Bounds? BoundsOverride { get; }
         public Bounds? BoundsCulling { get; }
+
+        internal Bounds ColliderBounds { get; }
+        internal ColliderShapeCommon.Shape RootShape(ColliderShapeCommon.Shape templateShape) =>
+            SubShapes.Count == 1 ? SubShapes[0].Shape : templateShape;
+
+        internal bool MatchesPrimitives(SubShape[]? parts)
+        {
+            if (parts == null || parts.Length != SubShapes.Count) return false;
+            for (int i = 0; i < parts.Length; i++)
+            {
+                var part = parts[i];
+                var expected = SubShapes[i];
+                if (part.shape != expected.Shape || !part.bounds.Equals(expected.Bounds)
+                    || part.isDynDataActive || part.collisionsOff != expected.CollisionsOff) return false;
+            }
+            return true;
+        }
+
+        internal void VerifyNative(Brick brick, int primaryCapacity)
+        {
+            var parts = brick.VoxelCollider.subShapes;
+            if (!MatchesPrimitives(parts) || !brick.VoxelCollider.bounds.Equals(ColliderBounds))
+                throw new InvalidOperationException("Managed collider root bounds or primitive count changed: " + brick.brickID);
+            int row = brick.brickID;
+            for (int index = 0; index < parts.Length; index++)
+            {
+                var expected = SubShapes[index];
+                var published = BrickCollider.Datas[row];
+                if (published.shape != expected.Shape || !published.bounds.Equals(expected.Bounds)
+                    || published.skipCollision != (expected.CollisionsOff || brick.IsCollisionOff)
+                    || published.isDynDataActive || published.applyTranform != (parts.Length > 1))
+                    throw new InvalidOperationException($"Managed brick {brick.brickID} has a mismatched native collider row at {row}.");
+                int next = published.nextShapeId;
+                if (index == parts.Length - 1 ? next != -1 : next < primaryCapacity || next <= row || next >= BrickCollider.Datas.Length)
+                    throw new InvalidOperationException("Invalid managed collider row chain: " + brick.brickID);
+                row = next;
+            }
+        }
 
         internal SubShape[] ToNativeSubShapes() => SubShapes.Select(shape => shape.ToNative()).ToArray();
     }

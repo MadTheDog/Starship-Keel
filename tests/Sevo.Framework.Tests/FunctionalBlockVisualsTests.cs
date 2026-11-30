@@ -50,6 +50,19 @@ internal static class FunctionalBlockVisualsTests
         }
         finally { shapeField.Name = "shape"; }
 
+        // A singleton copies its root shape. Retaining another field write is insufficient.
+        var ctor = module.GetType("VoxelEngine.VoxelItemCollider").Methods.Single(m => m.IsConstructor && !m.IsStatic);
+        var singletonShapeStore = ctor.Body.Instructions.Single(i => i.OpCode.Code == Mono.Cecil.Cil.Code.Stfld
+            && i.Operand is FieldReference field && field.DeclaringType.FullName == "VoxelEngine.SubShape" && field.Name == "shape");
+        var savedSource = singletonShapeStore.Previous.OpCode;
+        singletonShapeStore.Previous.OpCode = Mono.Cecil.Cil.OpCodes.Ldc_I4_0;
+        try
+        {
+            Check(!ContractAudit.EvaluateFunctionalBlockVisuals(module).Available,
+                "native singleton constructor writing an unrelated default shape must reject");
+        }
+        finally { singletonShapeStore.Previous.OpCode = savedSource; }
+
         // 3. Compound collider bounds & count validation (package-free checks).
         CompoundColliderValidation.ValidateCount(2, "subShapes");
         CompoundColliderValidation.ValidateBounds(0f, 1.5f, 0f, 2f, 3f, 2f, "bounds");

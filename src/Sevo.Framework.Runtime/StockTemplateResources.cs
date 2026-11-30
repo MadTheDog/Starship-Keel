@@ -216,10 +216,10 @@ namespace Sevo.Framework.Runtime
             if (argsField?.GetValue(brick) is not object[] recipe
                 || resizeModeField?.GetValue(brick) is not ResizeMode resizeMode
                 || (!allowCustomGeometry && !resizeMode.Equals(template.VoxelMesh.ResizeMode))
-                || (allowCustomGeometry && (!(resizeMode.unit > 0f) || float.IsInfinity(resizeMode.unit)))
+                || (allowCustomGeometry && !FunctionalStockTemplate.MatchesDeclaredGeometry(brick,template,resizeMode))
                 || !string.Equals(brick.nameMesh, template.nameMesh, StringComparison.Ordinal)
                 || (!allowCustomGeometry && brick.SubShapes != null) || brick.IsDecal || brick.IsCollisionOff != SelectablePassThrough.IsOwned(brick)
-                || brick.colliderShape != template.colliderShape
+                || brick.colliderShape != (FunctionalStockTemplate.ColliderFor(brick)?.RootShape(template.colliderShape) ?? template.colliderShape)
                 || brick.isRepeatBrick!=template.isRepeatBrick || brick.hasRepeatBrick!=template.hasRepeatBrick || brick.childrenBrickID != 0
                 || (!allowCustomGeometry && (!brick.boundsOverride.Equals(template.boundsOverride) || !brick.boundsCulling.Equals(template.boundsCulling)))
                 || (!allowCustomGeometry && (brick.isDynamicGridSize != template.isDynamicGridSize || brick.gridLevel != template.gridLevel

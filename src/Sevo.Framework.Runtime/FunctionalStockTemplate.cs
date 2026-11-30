@@ -29,7 +29,9 @@ namespace Sevo.Framework.Runtime
         private Brick? ownedRepeat;
         private Bounds? modularBay;
         internal bool UsesModularSections => modularBay.HasValue;
-        internal bool UsesCustomGeometry => compoundCollider != null || gridOptions != null;
+        private bool HasBlockEnvelope => visual?.RenderEnvelope.HasValue == true && !visual.ShiftToEnvelopeCenter;
+        private bool UsesCustomGeometry => compoundCollider != null || gridOptions != null || HasBlockEnvelope;
+        private Bounds RootBounds => compoundCollider?.ColliderBounds ?? (HasBlockEnvelope ? source.VoxelCollider.bounds : source.boundsOverride);
         private StockRepeatUse RepeatUse => kind switch
         {
             ContentKind.AttachmentReceiver => StockRepeatUse.Receiver,
@@ -74,6 +76,17 @@ namespace Sevo.Framework.Runtime
             }
             if((compoundCollider!=null || gridOptions!=null) && !Plugin.FunctionalBlockVisualsAvailable(out reason))
                 return false;
+            if(gridOptions != null)
+            {
+                int level = gridOptions.GridLevel ?? source.gridLevel;
+                int min = gridOptions.MinGridSize ?? source.minGridSize;
+                int max = gridOptions.MaxGridSize ?? source.maxGridSize;
+                if(level < min || level > max)
+                {
+                    reason = "Combined template and declared grid bounds do not contain the requested level.";
+                    return false;
+                }
+            }
             var type=source.GetType();
             bool stockCommand=type.IsGenericType && type.GetGenericTypeDefinition()==typeof(CommandBrick<>);
             bool staticCollider=type==typeof(Brick) || stockCommand && type.GetField("isDynDataCollider")?.GetValue(source) is false;
@@ -250,8 +263,8 @@ namespace Sevo.Framework.Runtime
 
         private Brick Complete(Brick brick)
         {
-            brick.colliderShape=source.colliderShape;
-            brick.boundsOverride=compoundCollider?.BoundsOverride ?? source.boundsOverride;
+            brick.colliderShape=compoundCollider?.RootShape(source.colliderShape) ?? source.colliderShape;
+            brick.boundsOverride=RootBounds;
             brick.boundsCulling=compoundCollider?.BoundsCulling ?? source.boundsCulling;
             if(compoundCollider!=null) brick.SubShapes=compoundCollider.ToNativeSubShapes();
             brick.CollisionWidth=source.CollisionWidth;
@@ -260,9 +273,6 @@ namespace Sevo.Framework.Runtime
             brick.gridLevel=gridOptions?.GridLevel ?? source.gridLevel;
             brick.minGridSize=gridOptions?.MinGridSize ?? source.minGridSize;
             brick.maxGridSize=gridOptions?.MaxGridSize ?? source.maxGridSize;
-            if(brick.maxGridSize<brick.minGridSize) brick.maxGridSize=brick.minGridSize;
-            if(brick.gridLevel<brick.minGridSize) brick.gridLevel=brick.minGridSize;
-            if(brick.gridLevel>brick.maxGridSize) brick.gridLevel=brick.maxGridSize;
             brick.gridLockOffset=source.gridLockOffset;
             brick.IsFacingForward=source.IsFacingForward;
             brick.NoMirroring=kind==ContentKind.Attachment || source.NoMirroring;
@@ -301,29 +311,36 @@ namespace Sevo.Framework.Runtime
             if(!Bindings.TryGetValue(brick,out var template)) return false;
             if(template.visual!=null)
                 AttachmentVisualResources.Load(brick,template.source,template.visual,template.RepeatUse,template.ownedRepeat,
-                    allowCustomCollider:template.UsesCustomGeometry || template.visual.RenderEnvelope.HasValue);
+                    allowCustomCollider:template.UsesCustomGeometry);
             else StockTemplateResources.Load(brick,template.source,repeatUse:template.RepeatUse,ownedRepeat:template.ownedRepeat,
                 allowCustomGeometry:template.UsesCustomGeometry);
             return true;
         }
 
-        internal static bool TryGetCompoundColliderCount(Brick brick,out int count)
+        internal static bool MatchesDeclaredGeometry(Brick brick, Brick source, ResizeMode mode)
         {
-            if(Bindings.TryGetValue(brick,out var template) && template.compoundCollider is { } collider)
-            {
-                count=collider.SubShapes.Count;
-                return true;
-            }
-            count=0;
-            return false;
+            if (!Bindings.TryGetValue(brick,out var template) || !ReferenceEquals(source, template.source)) return false;
+            var collider = template.compoundCollider;
+            var grid = template.gridOptions;
+            return mode.Equals(template.resizeMode)
+                && brick.boundsOverride.Equals(template.RootBounds)
+                && brick.boundsCulling.Equals(collider?.BoundsCulling ?? source.boundsCulling)
+                && brick.isDynamicGridSize == (grid?.IsDynamicGridSize ?? source.isDynamicGridSize)
+                && brick.gridLevel == (grid?.GridLevel ?? source.gridLevel)
+                && brick.minGridSize == (grid?.MinGridSize ?? source.minGridSize)
+                && brick.maxGridSize == (grid?.MaxGridSize ?? source.maxGridSize)
+                && (collider == null ? brick.SubShapes == null : collider.MatchesPrimitives(brick.SubShapes));
         }
+
+        internal static CompoundColliderDefinition? ColliderFor(Brick brick) =>
+            Bindings.TryGetValue(brick,out var template) ? template.compoundCollider : null;
 
         internal void PrepareVisual(string key,Func<WeaponAttachmentVisual?> selectVisual,Bounds? renderEnvelope=null)
             => visual=Plugin.PrepareAttachmentVisual(key,source,selectVisual,
                 kind==ContentKind.ReceiverRepeat || kind==ContentKind.AttachmentReceiver && source.hasRepeatBrick,renderEnvelope);
 
         internal void PrepareBlockVisual(string key,Func<BlockVisualDefinition?> selectVisual)
-            => visual=Plugin.PrepareBlockVisual(key,source,selectVisual,compoundCollider?.BoundsOverride);
+            => visual=Plugin.PrepareBlockVisual(key,source,selectVisual,compoundCollider?.ColliderBounds);
 
         internal static void VerifyRepeatBinding(Brick brick)
         {

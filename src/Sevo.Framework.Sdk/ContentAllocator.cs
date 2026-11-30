@@ -72,44 +72,6 @@ namespace Sevo.Framework.Sdk
         { Name = name; Available = available; Reason = reason; }
     }
 
-    /// <summary>Records an active persisted key that was relocated because its previous numeric slot became occupied.</summary>
-    public sealed class RelocatedMapping
-    {
-        public string Key { get; }
-        public ResourceKind Kind { get; }
-        public int PreviousId { get; }
-        public int NewId { get; }
-        public RelocatedMapping(string key, ResourceKind kind, int previousId, int newId)
-        { Key = key; Kind = kind; PreviousId = previousId; NewId = newId; }
-    }
-
-    /// <summary>Records an inactive (tombstoned) reservation removed because its slot is now occupied externally.</summary>
-    public sealed class DisplacedTombstone
-    {
-        public string Key { get; }
-        public ResourceKind Kind { get; }
-        public int PreviousId { get; }
-        public DisplacedTombstone(string key, ResourceKind kind, int previousId)
-        { Key = key; Kind = kind; PreviousId = previousId; }
-    }
-
-    /// <summary>Result of conflict-resolving allocation, preserving non-conflicting IDs and reporting any relocations.</summary>
-    public sealed class ConflictResolutionResult
-    {
-        public IReadOnlyDictionary<string, int> Assignments { get; }
-        public IReadOnlyList<RelocatedMapping> Relocated { get; }
-        public IReadOnlyList<DisplacedTombstone> DisplacedTombstones { get; }
-        public ConflictResolutionResult(
-            IReadOnlyDictionary<string, int> assignments,
-            IReadOnlyList<RelocatedMapping> relocated,
-            IReadOnlyList<DisplacedTombstone> displacedTombstones)
-        {
-            Assignments = assignments;
-            Relocated = relocated;
-            DisplacedTombstones = displacedTombstones;
-        }
-    }
-
     /// <summary>Atomic full desired-content snapshots. Absent mappings become permanent reservations (tombstones).</summary>
     public sealed class ContentAllocator
     {
@@ -173,6 +135,9 @@ namespace Sevo.Framework.Sdk
                 if (!seen.Add(request.Key) || !spaces.ContainsKey(request.Kind) || request.Revision < 1)
                     throw new InvalidOperationException("Invalid or duplicate content request: " + request.Key);
             }
+            foreach (var mapping in state.Mappings)
+                if (mapping.Kind == ResourceKind.Brick && spaces[mapping.Kind].IsOccupied(mapping.Id))
+                    throw new InvalidOperationException("Persisted ID occupied: " + mapping.Key + " (" + mapping.Id + "). Restore the saved profile or disable the conflicting package before opening this save.");
             var next = new RegistryState
             {
                 Lineage = state.Lineage,
@@ -205,85 +170,6 @@ namespace Sevo.Framework.Sdk
             }
             state = next;
             return result;
-        }
-
-        /// <summary>
-        /// Applies a desired-content snapshot like <see cref="Apply"/>, but instead of failing the whole batch when a
-        /// persisted or tombstoned numeric ID is now occupied externally (for example by a legacy fixed-ID mod),
-        /// relocates only the conflicting active keys to free slots and removes displaced tombstones.
-        /// Non-conflicting persisted IDs are preserved unchanged.
-        /// </summary>
-        public ConflictResolutionResult ApplyResolvingConflicts(IEnumerable<ContentRequest> requests)
-        {
-            var batch = (requests ?? throw new ArgumentNullException(nameof(requests))).ToArray();
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var request in batch)
-            {
-                if (request == null) throw new InvalidOperationException("Null content request.");
-                ValidateKey(request.Key);
-                if (!seen.Add(request.Key) || !spaces.ContainsKey(request.Kind) || request.Revision < 1)
-                    throw new InvalidOperationException("Invalid or duplicate content request: " + request.Key);
-            }
-            var next = new RegistryState
-            {
-                Lineage = state.Lineage,
-                Mappings = state.Mappings.Select(mapping => mapping.Copy(true)).ToList()
-            };
-            var byKey = next.Mappings.ToDictionary(mapping => mapping.Key, StringComparer.Ordinal);
-            var used = new HashSet<(ResourceKind, int)>(next.Mappings.Select(mapping => (mapping.Kind, mapping.Id)));
-            var result = new Dictionary<string, int>(StringComparer.Ordinal);
-            var relocated = new List<RelocatedMapping>();
-            var displaced = new List<DisplacedTombstone>();
-
-            int AllocateFreeId(ResourceSpace space)
-            {
-                var id = 0;
-                while (id < space.Capacity && (space.IsReserved(id) || space.IsOccupied(id) || used.Contains((space.Kind, id)))) id++;
-                if (id == space.Capacity) throw new InvalidOperationException("Resource IDs exhausted: " + space.Kind);
-                return id;
-            }
-
-            foreach (var request in batch.OrderBy(request => request.Key, StringComparer.Ordinal))
-            {
-                var space = spaces[request.Kind];
-                if (byKey.TryGetValue(request.Key, out var mapping))
-                {
-                    if (mapping.Kind != request.Kind || mapping.Revision != request.Revision)
-                        throw new InvalidOperationException("Kind or revision mismatch: " + request.Key);
-                    if (space.IsOccupied(mapping.Id))
-                    {
-                        var previousId = mapping.Id;
-                        var newId = AllocateFreeId(space);
-                        used.Remove((space.Kind, previousId));
-                        mapping.Id = newId;
-                        used.Add((space.Kind, newId));
-                        relocated.Add(new RelocatedMapping(request.Key, request.Kind, previousId, newId));
-                    }
-                    mapping.Tombstone = false;
-                }
-                else
-                {
-                    var id = AllocateFreeId(space);
-                    mapping = new Mapping { Key = request.Key, Owner = Owner(request.Key), Kind = request.Kind, Id = id, Revision = request.Revision };
-                    next.Mappings.Add(mapping);
-                    used.Add((space.Kind, id));
-                }
-                result.Add(request.Key, mapping.Id);
-            }
-
-            // Drop inactive tombstones whose slots are now occupied externally so they do not fail session admission.
-            for (int i = next.Mappings.Count - 1; i >= 0; i--)
-            {
-                var mapping = next.Mappings[i];
-                if (mapping.Tombstone && spaces.TryGetValue(mapping.Kind, out var space) && space.IsOccupied(mapping.Id))
-                {
-                    displaced.Add(new DisplacedTombstone(mapping.Key, mapping.Kind, mapping.Id));
-                    next.Mappings.RemoveAt(i);
-                }
-            }
-
-            state = next;
-            return new ConflictResolutionResult(result, relocated.AsReadOnly(), displaced.AsReadOnly());
         }
 
         public string ToJson() => RegistryJson.Write(state);

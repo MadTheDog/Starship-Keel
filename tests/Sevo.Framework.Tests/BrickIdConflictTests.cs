@@ -33,96 +33,27 @@ internal static class BrickIdConflictTests
             throw new Exception("BrickIdConflictTests expected rejection: " + message);
         }
 
-        // 1. Persisted active key whose slot becomes occupied is relocated to a free ID while untouched keys keep their IDs.
-        var initial = new ContentAllocator(12, new[] { 0, 1 }, new[] { 2, 3 });
-        var first = initial.Apply(new[]
+        var requests = new[] { new ContentRequest("example.mod:part", ResourceKind.Brick, 1) };
+        var initial = new ContentAllocator(10, new[] { 0, 1 }, new[] { 2 });
+        Check(initial.Apply(requests)["example.mod:part"] == 3, "fresh profile skips externally claimed IDs");
+        foreach (bool tombstone in new[] { false, true })
         {
-            new ContentRequest("example.mod:alpha", ResourceKind.Brick, 1),
-            new ContentRequest("example.mod:beta", ResourceKind.Brick, 1),
-            new ContentRequest("example.mod:gamma", ResourceKind.Brick, 1)
-        });
-        Check(first["example.mod:alpha"] == 4 && first["example.mod:beta"] == 5 && first["example.mod:gamma"] == 6,
-            "initial allocation assigns 4, 5, 6");
+            if (tombstone) initial.Apply(Array.Empty<ContentRequest>());
+            var saved = initial.ToJson();
+            var reloaded = ContentAllocator.FromJson(saved, 10, new[] { 0, 1 }, new[] { 2, 3 });
+            var native = new FakeRegistry(10);
+            var session = new NativeRegistrationSession(native);
+            var catalog = new RegistrationCatalog();
+            bool constructed = false, persisted = false;
+            if (!tombstone)
+                catalog.Register("example.mod", "part", 1, id => { constructed = true; return native.Slots[id] = new FakeBlock(id); });
+            // Slot 3 is still empty at this callback. The late plugin declared it through Uplink.
+            Reject(() => session.Commit(catalog.Seal(), reloaded, _ => persisted = true), "persisted claim rejects admission");
+            Check(session.Failed && !constructed && !persisted && native.Slots.All(slot => slot == null)
+                && reloaded.ToJson() == saved, "active and inactive IDs remain intact on preflight conflict");
+        }
 
-        // Now suppose an external legacy mod occupies IDs 4 and 5, while 6 remains free.
-        var reloaded = ContentAllocator.FromJson(initial.ToJson(), 12, new[] { 0, 1 }, new[] { 2, 3, 4, 5 });
-        var resolved = reloaded.ApplyResolvingConflicts(new[]
-        {
-            new ContentRequest("example.mod:alpha", ResourceKind.Brick, 1),
-            new ContentRequest("example.mod:beta", ResourceKind.Brick, 1),
-            new ContentRequest("example.mod:gamma", ResourceKind.Brick, 1)
-        });
-        Check(resolved.Assignments["example.mod:gamma"] == 6, "non-conflicting persisted key retains its original ID");
-        Check(resolved.Assignments["example.mod:alpha"] == 7 && resolved.Assignments["example.mod:beta"] == 8,
-            "conflicting persisted keys relocate deterministically to free IDs");
-        Check(resolved.Relocated.Count == 2
-            && resolved.Relocated[0].Key == "example.mod:alpha" && resolved.Relocated[0].PreviousId == 4 && resolved.Relocated[0].NewId == 7
-            && resolved.Relocated[1].Key == "example.mod:beta" && resolved.Relocated[1].PreviousId == 5 && resolved.Relocated[1].NewId == 8,
-            "relocation report records previous and new IDs");
-        Check(resolved.DisplacedTombstones.Count == 0, "no tombstones displaced when all keys remain active");
-
-        // 2. Inactive tombstone whose slot becomes occupied externally is cleared without dropping active mods.
-        var withTombstone = ContentAllocator.FromJson(reloaded.ToJson(), 12, new[] { 0, 1 }, new[] { 2, 3, 4, 5 });
-        withTombstone.Apply(new[]
-        {
-            new ContentRequest("example.mod:alpha", ResourceKind.Brick, 1),
-            new ContentRequest("example.mod:gamma", ResourceKind.Brick, 1)
-        }); // beta (8) is now tombstoned
-        var afterExternalTakesTombstone = ContentAllocator.FromJson(withTombstone.ToJson(), 12, new[] { 0, 1 }, new[] { 2, 3, 4, 5, 8 });
-        var tombstoneResult = afterExternalTakesTombstone.ApplyResolvingConflicts(new[]
-        {
-            new ContentRequest("example.mod:alpha", ResourceKind.Brick, 1),
-            new ContentRequest("example.mod:gamma", ResourceKind.Brick, 1)
-        });
-        Check(tombstoneResult.Assignments["example.mod:alpha"] == 7 && tombstoneResult.Assignments["example.mod:gamma"] == 6,
-            "active keys remain stable when an inactive tombstone is displaced");
-        Check(tombstoneResult.DisplacedTombstones.Count == 1
-            && tombstoneResult.DisplacedTombstones[0].Key == "example.mod:beta"
-            && tombstoneResult.DisplacedTombstones[0].PreviousId == 8,
-            "displaced tombstone is reported and cleared");
-
-        // 3. Real errors (revision mismatch, exhaustion) still reject atomically without mutating state.
-        var snapshotBeforeError = afterExternalTakesTombstone.ToJson();
-        Reject(() => afterExternalTakesTombstone.ApplyResolvingConflicts(new[]
-        {
-            new ContentRequest("example.mod:alpha", ResourceKind.Brick, 2)
-        }), "revision mismatch still rejects");
-        Check(afterExternalTakesTombstone.ToJson() == snapshotBeforeError, "revision mismatch leaves allocator state untouched");
-
-        var full = ContentAllocator.FromJson(initial.ToJson(), 7, new[] { 0, 1 }, new[] { 2, 3, 4, 5 });
-        Reject(() => full.ApplyResolvingConflicts(new[]
-        {
-            new ContentRequest("example.mod:alpha", ResourceKind.Brick, 1),
-            new ContentRequest("example.mod:beta", ResourceKind.Brick, 1),
-            new ContentRequest("example.mod:gamma", ResourceKind.Brick, 1)
-        }), "true ID exhaustion still rejects");
-
-        // 4. NativeRegistrationSession.CommitResolvingConflicts keeps BOTH legacy occupant and relocated managed blocks alive.
-        var nativeRegistry = new FakeRegistry(12);
-        var legacyA = new FakeBlock(4);
-        var legacyB = new FakeBlock(5);
-        nativeRegistry.Slots[4] = legacyA;
-        nativeRegistry.Slots[5] = legacyB;
-        var catalog = new RegistrationCatalog();
-        catalog.Register("example.mod", "alpha", 1, id => nativeRegistry.Slots[id] = new FakeBlock(id));
-        catalog.Register("example.mod", "beta", 1, id => nativeRegistry.Slots[id] = new FakeBlock(id));
-        catalog.Register("example.mod", "gamma", 1, id => nativeRegistry.Slots[id] = new FakeBlock(id));
-        string savedJson = "";
-        var session = new NativeRegistrationSession(nativeRegistry);
-        session.CommitResolvingConflicts(catalog.Seal(),
-            ContentAllocator.FromJson(initial.ToJson(), 12, new[] { 0, 1 }, new[] { 2, 3, 4, 5 }),
-            json => savedJson = json, out var sessionRes);
-        Check(!session.Failed && session.Owned.Count == 3 && sessionRes.Relocated.Count == 2,
-            "all managed blocks register alongside occupying legacy blocks instead of being dropped");
-        Check(ReferenceEquals(nativeRegistry.Slots[4], legacyA) && ReferenceEquals(nativeRegistry.Slots[5], legacyB),
-            "occupying legacy blocks remain untouched");
-        Check(nativeRegistry.Slots[6] is FakeBlock && nativeRegistry.Slots[7] is FakeBlock && nativeRegistry.Slots[8] is FakeBlock,
-            "relocated managed blocks occupy free slots");
-        session.VerifyOwnership();
-        Check(!session.Failed && savedJson.Contains("\"id\":7") && savedJson.Contains("\"id\":8"),
-            "relocated IDs are persisted and pass ownership verification");
-
-        // 5. FixedBrickIdDiscovery safely reads sevo.mod.json manifests and ignores corrupt or out-of-range values.
+        // FixedBrickIdDiscovery safely reads sevo.mod.json manifests and ignores corrupt or out-of-range values.
         var temp = Path.GetFullPath(Path.Combine("tests", "Sevo.Framework.Tests", "test-output", "fixed-ids-" + Guid.NewGuid().ToString("N")));
         Directory.CreateDirectory(temp);
         try
@@ -134,20 +65,48 @@ internal static class BrickIdConflictTests
             Directory.CreateDirectory(modB);
             Directory.CreateDirectory(badMod);
             File.WriteAllText(Path.Combine(modA, "sevo.mod.json"), "{\"schemaVersion\":1,\"id\":\"local.legacy.a\",\"fixedBrickIds\":[1002,1003,1004,1005]}");
-            File.WriteAllText(Path.Combine(modB, "sevo.mod.json"), "{\"schemaVersion\":1,\"id\":\"local.legacy.b\",\"fixedBrickIds\":[1004,1005,-1,2048]}");
+            File.WriteAllText(Path.Combine(modB, "sevo.mod.json"), "{\"schemaVersion\":1,\"id\":\"local.legacy.b\",\"fixedBrickIds\":[1006,-1,2048]}");
             File.WriteAllText(Path.Combine(badMod, "sevo.mod.json"), "{not-valid-json");
             var warnings = new List<string>();
             var discovered = FixedBrickIdDiscovery.Discover(temp, 1024, warnings.Add);
-            Check(discovered.SequenceEqual(new[] { 1002, 1003, 1004, 1005 }),
+            Check(discovered.SequenceEqual(new[] { 1002, 1003, 1004, 1005, 1006 }),
                 "manifest discovery collects deduplicated in-range fixedBrickIds");
             Check(warnings.Count == 1, "malformed manifest logs a warning without failing discovery");
+
+            // A real Uplink deployment copies only the DLL payload; fixed ID declarations live in its library.
+            var profileId = Guid.NewGuid().ToString("N");
+            var state = Directory.CreateDirectory(Path.Combine(temp,"runtime",profileId)).FullName;
+            var game = Directory.CreateDirectory(Path.Combine(temp,"game")).FullName;
+            var loader = Directory.CreateDirectory(Path.Combine(game,"BepInEx")).FullName;
+            void Json(string path, object value) => File.WriteAllText(path,System.Text.Json.JsonSerializer.Serialize(value));
+            Json(Path.Combine(state,"sevo-runtime-profile.json"),new { schemaVersion=1, profileId, gameDirectory=game });
+            Json(Path.Combine(loader,"sevo-profile-owner.json"),new { schemaVersion=1, profileId, workspaceRoot=temp });
+            var session = ProfileProtocol.Open(state,game,"test");
+            var profilePath = Path.Combine(temp,"profiles.json");
+            void Configure(bool enableSecond) => Json(profilePath,new { schemaVersion=1, items=new[] { new {
+                id=profileId, gameDirectory=game, mods=new[] {
+                    new {packageId="legacy.a",version="2.0",enabled=true},
+                    new {packageId="legacy.b",version="1.0",enabled=enableSecond}
+                } } } });
+            Configure(false);
+            Json(Path.Combine(temp,"catalog.json"),new { schemaVersion=1, packages=new[] {
+                new {id="legacy.a",version="1.0",fixedBrickIds=new[] { 4 }},
+                new {id="legacy.a",version="2.0",fixedBrickIds=new[] { 5 }},
+                new {id="legacy.b",version="1.0",fixedBrickIds=new[] { 5 }}
+            } });
+            var claims = UplinkBrickClaims.Read(session,game,10);
+            Check(claims.Count == 1 && claims[5] == "legacy.a","only selected enabled package versions reserve slots");
+            Configure(true);
+            Reject(() => UplinkBrickClaims.Read(session,game,10),"two enabled legacy packages claim the same ID");
+            Json(Path.Combine(loader,"sevo-profile-owner.json"),new { schemaVersion=1, profileId=Guid.NewGuid(), workspaceRoot=temp });
+            Reject(() => UplinkBrickClaims.Read(session,game,10),"cross-profile claims refused");
         }
         finally
         {
             Directory.Delete(temp, true);
         }
 
-        // 6. Verify Plugin.InstallBrickLifecycle patches Brick.LoadAllResourcesRuntime AfterBricks with Priority.Last (0).
+        // Verify Plugin.InstallBrickLifecycle patches Brick.LoadAllResourcesRuntime AfterBricks with Priority.Last (0).
         using (var runtime = AssemblyDefinition.ReadAssembly(typeof(ContractAudit).Assembly.Location))
         {
             var install = runtime.MainModule.GetType("Sevo.Framework.Runtime.Plugin")

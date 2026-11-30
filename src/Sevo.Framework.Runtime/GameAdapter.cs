@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using Manager;
 using Sevo.Framework.Sdk;
 using UI.Codex;
@@ -39,11 +40,19 @@ namespace Sevo.Framework.Runtime
         public static bool IsStockHullAvailable(out string reason) =>
             StockTemplateResources.IsTemplateAvailable(TabHull.HULL_A,out reason);
 
-        public void InitializeManagedResources(NativeRegistrationSession session)
+        public void InitializeManagedResources(NativeRegistrationSession session,NativeLimits limits)
         {
             session.VerifyOwnership();
             foreach (var brick in session.Owned.Values.Cast<Brick>().OrderBy(brick=>!brick.isRepeatBrick))
             {
+                var compound = FunctionalStockTemplate.ColliderFor(brick);
+                if (compound != null && compound.SubShapes.Count > 1)
+                {
+                    var cursor = typeof(BrickCollider).GetField("ShapeCount", BindingFlags.Static | BindingFlags.NonPublic)?.GetValue(null);
+                    if (cursor is not int last || last < limits.ColliderPrimaryCapacity
+                        || (long)last + compound.SubShapes.Count - 1 >= BrickCollider.Datas.Length)
+                        throw new InvalidOperationException("The native compound collider table has insufficient free rows for brick " + brick.brickID);
+                }
                 if (!NativeBlockVariantRegistration.TryLoad(brick) && !StorageConnectorRegistration.TryLoad(brick)
                     && !FunctionalStockTemplate.TryLoad(brick))
                     StockTemplateResources.Load(brick,StockShape.HullTemplate(),legacyHull:true);
@@ -100,11 +109,9 @@ namespace Sevo.Framework.Runtime
                     || brick.VoxelMaterials==null || brick.VoxelMaterials.Length==0
                     || brick.VoxelCollider.subShapes==null)
                     throw new InvalidOperationException("Managed brick native resources are incomplete or unsupported: "+pair.Key);
-                if(FunctionalStockTemplate.TryGetCompoundColliderCount(brick,out int expectedSubShapes))
+                if(FunctionalStockTemplate.ColliderFor(brick) is { } compound)
                 {
-                    if(brick.VoxelCollider.subShapes.Length!=expectedSubShapes
-                        || expectedSubShapes<1 || expectedSubShapes>CompoundColliderDefinition.MaxSubShapes)
-                        throw new InvalidOperationException("Managed brick compound collider count mismatch: "+pair.Key);
+                    compound.VerifyNative(brick, limits.ColliderPrimaryCapacity);
                     foreach(var sub in brick.VoxelCollider.subShapes)
                     {
                         if(sub.isDynDataActive || !BlockVisualDefinition.IsFinite(sub.bounds.center)
