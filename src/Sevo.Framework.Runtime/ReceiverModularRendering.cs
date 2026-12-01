@@ -14,6 +14,9 @@ namespace Sevo.Framework.Runtime
         {
             var register = AccessTools.Method(typeof(Brick), "RegisterRenderData", new[]
             {
+                typeof(BrickInstanceData), typeof(EvoRenderer), typeof(int), typeof(BrickIds).MakeByRefType(), typeof(bool), typeof(bool)
+            }) ?? AccessTools.Method(typeof(Brick), "RegisterRenderData", new[]
+            {
                 typeof(BrickInstanceData), typeof(EvoRenderer), typeof(int), typeof(BrickIds).MakeByRefType(), typeof(bool)
             }) ?? throw new InvalidOperationException("Native brick render registration is unavailable.");
             var update = AccessTools.Method(typeof(Brick), "UpdateRenderData", new[]
@@ -23,9 +26,11 @@ namespace Sevo.Framework.Runtime
             }) ?? throw new InvalidOperationException("Native brick render updates are unavailable.");
             var set = AccessTools.Method(typeof(Brick), "SetBrickData", new[]
             {
-                typeof(RenderData).MakeByRefType(), typeof(BrickInstanceData), typeof(int), typeof(int), typeof(bool)
+                typeof(RenderableCullingData).MakeByRefType(), typeof(BrickInstanceData), typeof(int), typeof(int), typeof(bool)
             }) ?? throw new InvalidOperationException("Native render record binding is unavailable.");
-            var registerPatch = Patch(nameof(RegisterLegacyRepeat));
+            var registerPatch = Patch(register.GetParameters().Length == 6
+                ? nameof(RegisterLegacyRepeatWithFrameCheck)
+                : nameof(RegisterLegacyRepeat));
             var updatePatch = Patch(nameof(UpdateLegacyRepeat));
             var setPatch = Patch(nameof(AdjustSubmittedGeometry));
             try
@@ -47,6 +52,18 @@ namespace Sevo.Framework.Runtime
         private static MethodInfo Patch(string name) => typeof(ReceiverModularRendering)
             .GetMethod(name, BindingFlags.Static | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("Missing modular rendering hook: " + name);
+
+        private static bool RegisterLegacyRepeatWithFrameCheck(Brick __instance, BrickInstanceData __0, EvoRenderer __1,
+            int __2, ref BrickIds __3, bool __4, bool __5)
+        {
+            var definition = FunctionalStockTemplate.GetModularLegacyRepeat(__0, __3);
+            if (definition == null || ReferenceEquals(definition, __instance)) return true;
+            // BrickInstanceData is a value: the persisted record remains untouched.
+            var rendering = __0;
+            rendering.brickId = checked((ushort)definition.brickID);
+            definition.RegisterRenderData(rendering, __1, __2, ref __3, __4, __5);
+            return false;
+        }
 
         private static bool RegisterLegacyRepeat(Brick __instance, BrickInstanceData __0, EvoRenderer __1,
             int __2, ref BrickIds __3, bool __4)
@@ -71,7 +88,7 @@ namespace Sevo.Framework.Runtime
             return false;
         }
 
-        private static void AdjustSubmittedGeometry(ref RenderData __0, BrickInstanceData __1)
+        private static void AdjustSubmittedGeometry(ref RenderableCullingData __0, BrickInstanceData __1)
         {
             var definition = __1.Brick;
             if (FunctionalStockTemplate.TryGetModularReceiver(definition, out var repeat, out var bay))
@@ -94,11 +111,11 @@ namespace Sevo.Framework.Runtime
                 __0.bounds = RenderBounds(bay, __1, definition);
         }
 
-        private static bool Matches(RenderData submitted, VoxelMesh mesh) => mesh != null
+        private static bool Matches(RenderableCullingData submitted, VoxelMesh mesh) => mesh != null
             && (SameSpan(submitted, mesh.renderData1) || SameSpan(submitted, mesh.renderData2)
                 || SameSpan(submitted, mesh.renderData3));
 
-        private static bool SameSpan(RenderData submitted, RenderData source) => source.clusterCount > 0
+        private static bool SameSpan(RenderableCullingData submitted, RenderableCullingData source) => source.clusterCount > 0
             && submitted.clusterStart == source.clusterStart && submitted.clusterCount == source.clusterCount
             && submitted.clusterStartLOD == source.clusterStartLOD && submitted.clusterCountLOD == source.clusterCountLOD;
 

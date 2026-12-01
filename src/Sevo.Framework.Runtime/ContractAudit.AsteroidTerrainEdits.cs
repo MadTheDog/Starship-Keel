@@ -29,13 +29,20 @@ namespace Sevo.Framework.Runtime
                     throw new InvalidOperationException("Native asteroid identity or save fields changed.");
 
                 var queue = Method(module, resources, "QueueNodeSave", true, "System.Void", node + "&", "System.Int32");
+                var mark = Method(module, resources, "MarkAsteroidWithSaveData", true, "System.Void", node);
                 var load = Method(module, resources, "OnSystemLoad", true, "System.Void");
                 var create = Method(module, "World.JobUpdateAsteroidField", "CreateNewAsteroid", false, "System.Int32",
                     "Vector3l", "UnityEngine.Quaternion", "System.UInt64", "System.Single",
                     "System.Int32", "System.Boolean", "System.UInt64", "System.Int32");
-                if (!Uses(queue, node, "asteroidId", Code.Ldfld)
-                    || !Uses(queue, resources, saved, Code.Ldsflda)
-                    || !Uses(queue, asteroid, "hasSaveData", Code.Stfld)
+                bool queueMarksDirect = Uses(queue, node, "asteroidId", Code.Ldfld)
+                    && Uses(queue, resources, saved, Code.Ldsflda)
+                    && Uses(queue, asteroid, "hasSaveData", Code.Stfld);
+                bool queueMarksHelper = mark != null
+                    && CallsMethod(queue, mark)
+                    && Uses(mark, node, "asteroidId", Code.Ldfld)
+                    && Uses(mark, resources, saved, Code.Ldsflda)
+                    && Uses(mark, asteroid, "hasSaveData", Code.Stfld);
+                if ((!queueMarksDirect && !queueMarksHelper)
                     || !Uses(load, resources, saved, Code.Ldsflda)
                     || !Uses(create, "World.JobUpdateAsteroidField", saved, Code.Ldfld)
                     || !Uses(create, asteroid, "hasSaveData", Code.Stfld))
@@ -52,6 +59,10 @@ namespace Sevo.Framework.Runtime
                 => method?.HasBody == true && method.Body.Instructions.Any(instruction =>
                     instruction.OpCode.Code == code && instruction.Operand is FieldReference field
                     && field.DeclaringType.FullName == type && field.Name == name);
+            bool CallsMethod(MethodDefinition? caller, MethodDefinition target)
+                => caller?.HasBody == true && caller.Body.Instructions.Any(instruction =>
+                    instruction.OpCode.Code is Code.Call or Code.Callvirt
+                    && instruction.Operand is MethodReference called && called.FullName == target.FullName);
         }
     }
 }

@@ -51,7 +51,8 @@ namespace Sevo.Framework.Runtime
                         && instruction.Previous.Previous.Previous?.OpCode.Code == Code.Ldloc_1))
                     throw new InvalidOperationException("Native ore records no longer register in a reverse-linked chain.");
 
-                var publication = Method(module, jobs, "OnComputeGeoJobFinished", true, "System.Void", geo);
+                var publication = Method(module, jobs, "OnComputeGeoJobFinished", true, "System.Void", geo, "System.Single")
+                    ?? Method(module, jobs, "OnComputeGeoJobFinished", true, "System.Void", geo);
                 var publish = publication?.Body?.Instructions;
                 var registerCall = publish?.SingleOrDefault(instruction =>
                     TerrainPlacementCall(instruction, scanner, "RegisterData"));

@@ -17,7 +17,7 @@ namespace Sevo.Framework.Runtime
     /// <summary>Applies deterministic named material substitutions to newly generated terrain samples.</summary>
     public static class TerrainPlacement
     {
-        internal const int VoxelCount = 8000;
+        internal static int VoxelCount => TerrainDensityLayout.DensityCount;
         private static readonly object Gate = new object();
         private static readonly Dictionary<string, TerrainPlacementRule> Rules = new Dictionary<string, TerrainPlacementRule>(StringComparer.Ordinal);
         private static readonly Dictionary<(TerrainPlacementScope Scope, ulong? Seed), TerrainPlacementPlan> Plans =
@@ -26,6 +26,7 @@ namespace Sevo.Framework.Runtime
         private static readonly ConditionalWeakTable<DensityComputeJob, object> SuccessfulReadbacks =
             new ConditionalWeakTable<DensityComputeJob, object>();
         private static readonly object Completed = new object();
+        [ThreadStatic] private static DensityComputeJob? activeReadbackJob;
         private static Action<string>? report;
         private static bool radialBands;
         private static CapabilityResult? asteroidDepositCoordinates;
@@ -84,11 +85,21 @@ namespace Sevo.Framework.Runtime
                 ?? throw new MissingMethodException("OnReadbackFinished");
             var publish = AccessTools.DeclaredMethod(compute, nameof(DensityComputeJob.CheckForFinishedJobs), Type.EmptyTypes)
                 ?? throw new MissingMethodException(nameof(DensityComputeJob.CheckForFinishedJobs));
+            var completeReadback = AccessTools.DeclaredMethod(compute, "CompleteDensityReadback",
+                new[] { typeof(DensityComputeJob.JobNodeData), typeof(NativeArray<VoxelNodeData>) });
             var immediate = AccessTools.DeclaredMethod(compute, nameof(DensityComputeJob.DispatchImmediate),
                 new[] { typeof(OctreeNodeData), typeof(AsteroidData), typeof(VoxelNodeData[]) })
                 ?? throw new MissingMethodException(nameof(DensityComputeJob.DispatchImmediate));
             harmony.Patch(readback, prefix: new HarmonyMethod(patch, nameof(RecordSuccessfulReadback)));
-            harmony.Patch(publish, transpiler: new HarmonyMethod(patch, nameof(BridgeGeneratedCopy)) { priority = Priority.Last });
+            if (completeReadback != null)
+            {
+                harmony.Patch(publish, transpiler: new HarmonyMethod(patch, nameof(BridgeReadbackJobCapture)) { priority = Priority.Last });
+                harmony.Patch(completeReadback, prefix: new HarmonyMethod(patch, nameof(BeforeCompletedReadback)));
+            }
+            else
+            {
+                harmony.Patch(publish, transpiler: new HarmonyMethod(patch, nameof(BridgeGeneratedCopy)) { priority = Priority.Last });
+            }
             harmony.Patch(immediate, postfix: new HarmonyMethod(patch, nameof(AfterSynchronousReadback)));
             mainThread = Environment.CurrentManagedThreadId;
             report = warning;
@@ -147,46 +158,80 @@ namespace Sevo.Framework.Runtime
             return code;
         }
 
+        private static IEnumerable<CodeInstruction> BridgeReadbackJobCapture(IEnumerable<CodeInstruction> instructions)
+        {
+            var code = instructions.ToList();
+            var complete = AccessTools.DeclaredMethod(typeof(DensityComputeJob), "CompleteDensityReadback",
+                new[] { typeof(DensityComputeJob.JobNodeData), typeof(NativeArray<VoxelNodeData>) });
+            var capture = AccessTools.DeclaredMethod(typeof(TerrainPlacement), nameof(CaptureActiveReadbackJob));
+            var index = code.FindIndex(instruction => instruction.opcode == OpCodes.Call && Equals(instruction.operand, complete));
+            if (complete == null || capture == null || index < 4 || code[index].blocks.Count != 0
+                || code.Count(instruction => instruction.opcode == OpCodes.Call && Equals(instruction.operand, complete)) != 1
+                || code[index - 4].opcode != OpCodes.Ldloc_1 || code[index - 2].opcode != OpCodes.Ldloc_1)
+                throw new InvalidOperationException("Live terrain completed readback dispatch pattern changed.");
+
+            code.Insert(index, new CodeInstruction(OpCodes.Ldloc_1));
+            code.Insert(index + 1, new CodeInstruction(OpCodes.Call, capture));
+            return code;
+        }
+
+        private static void CaptureActiveReadbackJob(DensityComputeJob job) => activeReadbackJob = job;
+
+        private static void BeforeCompletedReadback(DensityComputeJob.JobNodeData __0, NativeArray<VoxelNodeData> __1)
+        {
+            var job = activeReadbackJob;
+            activeReadbackJob = null;
+            if (job == null || !SuccessfulReadbacks.Remove(job) || !ActiveOnMainThread()) return;
+            var table = OctreeNodeResources.OctreeNodeDatas;
+            if (!table.IsCreated || __0.nodeId <= 0 || __0.nodeId >= table.Length) return;
+            var node = table[__0.nodeId];
+            if (!__0.IsValid(node)) return;
+            RemapGeneratedSamples(__1, ref node);
+        }
+
         private static void CopyGeneratedTerrain(ref int id, NativeArray<VoxelNodeData> values,
             DensityComputeJob job, ref OctreeNodeData node)
         {
             if (SuccessfulReadbacks.Remove(job) && ActiveOnMainThread())
+                RemapGeneratedSamples(values, ref node);
+            OctreeNodeResources.SetVoxelData(ref id, values);
+        }
+
+        private static void RemapGeneratedSamples(NativeArray<VoxelNodeData> values, ref OctreeNodeData node)
+        {
+            try
             {
-                try
+                if (values.IsCreated && values.Length == VoxelCount)
                 {
-                    if (values.IsCreated && values.Length == VoxelCount)
+                    var scope = node.planetGenerationId != 0 ? TerrainPlacementScope.Planets : TerrainPlacementScope.Asteroids;
+                    bool needsBody = OreDepositRegistration.IsAvailable && OreDepositRegistration.Seal().Length != 0 || Seal().Any(rule => (rule.Scope & scope) != 0
+                        && (rule.BodySeed.HasValue || (radialBands && rule.Band.HasValue)));
+                    float radius = 0f;
+                    var seed = needsBody ? FindSeed(node, out radius) : null;
+                    var plan = GetPlan(scope, seed);
+                    var deposits = ResolveDeposits(scope, seed);
+                    if (plan?.HasChanges == true || deposits.Length != 0)
                     {
-                        var scope = node.planetGenerationId != 0 ? TerrainPlacementScope.Planets : TerrainPlacementScope.Asteroids;
-                        bool needsBody = OreDepositRegistration.IsAvailable && OreDepositRegistration.Seal().Length != 0 || Seal().Any(rule => (rule.Scope & scope) != 0
-                            && (rule.BodySeed.HasValue || (radialBands && rule.Band.HasValue)));
-                        float radius = 0f;
-                        var seed = needsBody ? FindSeed(node, out radius) : null;
-                        var plan = GetPlan(scope, seed);
-                        var deposits = ResolveDeposits(scope, seed);
-                        if (plan?.HasChanges == true || deposits.Length != 0)
+                        bool mapSpatial = plan != null && (plan.HasRadialBands || plan.HasAuthoredSurfaceBands)
+                            && seed.HasValue && CanMapRadial(node, radius);
+                        ulong systemSeed = plan?.HasAuthoredSurfaceBands == true ? GetCurrentSystemSeed() : 0;
+                        for (int index = 0; index < values.Length; index++)
                         {
-                            bool mapSpatial = plan != null && (plan.HasRadialBands || plan.HasAuthoredSurfaceBands)
-                                && seed.HasValue && CanMapRadial(node, radius);
-                            ulong systemSeed = plan?.HasAuthoredSurfaceBands == true ? GetCurrentSystemSeed() : 0;
-                            for (int index = 0; index < values.Length; index++)
-                            {
-                                var original = values[index];
-                                var updated = TryDeposit(original, deposits, node, radius, index, out var deposit) ? deposit
-                                    : plan == null ? original : mapSpatial
-                                    ? RemapSpatial(original, plan, node, systemSeed, seed.GetValueOrDefault(), radius, index)
-                                    : Remap(original, plan);
-                                if (updated.texId0 != original.texId0 || updated.texId1 != original.texId1)
-                                    values[index] = updated;
-                            }
+                            var original = values[index];
+                            var updated = TryDeposit(original, deposits, node, radius, index, out var deposit) ? deposit
+                                : plan == null ? original : mapSpatial
+                                ? RemapSpatial(original, plan, node, systemSeed, seed.GetValueOrDefault(), radius, index)
+                                : Remap(original, plan);
+                            if (updated.texId0 != original.texId0 || updated.texId1 != original.texId1)
+                                values[index] = updated;
                         }
                     }
                 }
-                catch (Exception exception)
-                {
-                    WarnOnce("Generated terrain placement failed: " + exception.Message);
-                }
             }
-            OctreeNodeResources.SetVoxelData(ref id, values);
+            catch (Exception exception)
+            {
+                WarnOnce("Generated terrain placement failed: " + exception.Message);
+            }
         }
 
         private static void AfterSynchronousReadback(OctreeNodeData __0, AsteroidData __1, VoxelNodeData[] __2)
@@ -263,7 +308,7 @@ namespace Sevo.Framework.Runtime
         {
             result = value;
             if (deposits.Length == 0 || value.density >= 0 || value.texId0 != value.texId1) return false;
-            const int width = OctreeNodeData.DENSITY_WIDTH;
+            int width = TerrainDensityLayout.DensityWidth;
             var centre = node.GetPosition(index % width, index / width % width, index / (width * width));
             double x = (double)node.position.x + centre.x;
             double y = (double)node.position.y + centre.y;
@@ -305,7 +350,7 @@ namespace Sevo.Framework.Runtime
             if (!hasRadial && !hasAuthoredSurface)
                 return Remap(value, plan);
 
-            const int width = OctreeNodeData.DENSITY_WIDTH;
+            int width = TerrainDensityLayout.DensityWidth;
             var centre = node.GetPosition(index % width, index / width % width, index / (width * width));
             double x = (double)node.position.x + centre.x;
             double y = (double)node.position.y + centre.y;

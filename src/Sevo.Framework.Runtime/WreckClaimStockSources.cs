@@ -26,6 +26,7 @@ namespace Sevo.Framework.Runtime
         private static bool stockRetirementRequired;
         private static Action<string>? stockWarning;
         private static Func<OctreeNodeData, string>? nativeIdentity;
+        private static AccessTools.StructFieldRef<OctreeNodeData, bool>? nodeHasSavedFlag;
         private static FieldInfo? nodeEntities;
         private static MethodInfo? hasNode, getAttached, containsAttached, removeAttached;
         private static ConditionalWeakTable<ParentEntity, StockObservation> observedStock = new();
@@ -49,6 +50,10 @@ namespace Sevo.Framework.Runtime
             var identity = AccessTools.Method(sourceType, "GetWreckSGUID", new[] { typeof(OctreeNodeData) })
                 ?? throw new MissingMethodException(sourceType.FullName, "GetWreckSGUID");
             nativeIdentity = (Func<OctreeNodeData, string>)Delegate.CreateDelegate(typeof(Func<OctreeNodeData, string>), identity);
+            var savedFlagField = AccessTools.Field(typeof(OctreeNodeData), "hasSavedProps")
+                ?? AccessTools.Field(typeof(OctreeNodeData), "isDensityFromSave")
+                ?? throw new MissingFieldException(typeof(OctreeNodeData).FullName, "hasSavedProps/isDensityFromSave");
+            nodeHasSavedFlag = AccessTools.StructFieldRefAccess<OctreeNodeData, bool>(savedFlagField);
             nodeEntities = AccessTools.Field(sourceType, "nodeEntities") ?? throw new MissingFieldException(sourceType.FullName, "nodeEntities");
             var collection = nodeEntities.FieldType;
             hasNode = collection.GetMethod("ContainsKey", new[] { typeof(int) });
@@ -116,7 +121,7 @@ namespace Sevo.Framework.Runtime
         }
 
         private static bool BeforeFreshWreck(OctreeNodeData __0)
-            => __0.isDensityFromSave || __0.VoxelSize != 16 || !TryGetRetirement(__0, out _);
+            => (nodeHasSavedFlag != null && nodeHasSavedFlag(ref __0)) || __0.VoxelSize != 16 || !TryGetRetirement(__0, out _);
 
         private static void BeforeSavedWrecks(OctreeNodeData __0, ref List<TerrainEntityInstance_mp>? __2)
         {

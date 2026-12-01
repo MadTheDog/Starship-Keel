@@ -61,12 +61,8 @@ namespace Sevo.Framework.Runtime
                     || !Field(module, voxel, "texId1", "System.Byte", false))
                     throw new InvalidOperationException("Native resident voxel layout changed.");
 
-                if (!ScannerConstant(module, node, "DENSITY_WIDTH", 20)
-                    || !ScannerConstant(module, node, "DENSITY_HW", 10)
-                    || !ScannerConstant(module, node, "DENSITY_COUNT", 8000)
-                    || !ScannerConstant(module, node, "VOXEL_WIDTH", 16)
-                    || !ScannerConstant(module, node, "VOXEL_HW", 8)
-                    || !ScannerConstant(module, "World.Terrain.NodeFadeState", "fadeOut", 3)
+                _ = ReadTerrainDensityLayout(module);
+                if (!ScannerConstant(module, "World.Terrain.NodeFadeState", "fadeOut", 3)
                     || !ScannerConstant(module, "World.Terrain.NodeGeoState", "hasGeo", (int)World.Terrain.NodeGeoState.hasGeo))
                     throw new InvalidOperationException("Native resident density lattice or state changed.");
 
@@ -97,7 +93,8 @@ namespace Sevo.Framework.Runtime
             const string voxels = "Unity.Collections.NativeArray`1<World.Terrain.VoxelNodeData>";
             var geometry = Method(module, job, "ComputeGeoState", false, "System.Void")?.Body?.Instructions;
             var update = Method(module, jobs, "UpdatePreviousJobs", true, "System.Void")?.Body?.Instructions;
-            var publish = Method(module, jobs, "OnComputeGeoJobFinished", true, "System.Void", job)?.Body?.Instructions;
+            var publish = (Method(module, jobs, "OnComputeGeoJobFinished", true, "System.Void", job, "System.Single")
+                ?? Method(module, jobs, "OnComputeGeoJobFinished", true, "System.Void", job))?.Body?.Instructions;
             var setTransform = Method(module, node, "SetTransform", false, "System.Void", "System.Int32")?.Body?.Instructions;
 
             if (geometry == null || update == null || publish == null || setTransform == null

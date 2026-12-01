@@ -41,8 +41,10 @@ namespace Sevo.Framework.Runtime
                     instance, type, instance, type, "System.Int32&", "System.Int32&");
                 var system = ConnectorMethod(module, storage, "IsSystemTubeLinkValid", true, "System.Boolean",
                     instance, instance, "System.Int32&", type, type);
-                var setConnector = ConnectorMethod(module, storage, "SetConnector", true, "System.Void",
-                    instance, "System.Int32", "System.Int32", type, "System.Int32", type);
+                var setConnector = TryConnectorMethod(module, storage, "SetConnector", true, "System.Void",
+                        instance, "System.Int32", "System.Int32", type, "System.Int32", type)
+                    ?? ConnectorMethod(module, storage, "SetConnector", true, "System.Void",
+                        instance, "System.Int32", "System.Int32", type, "System.Int32", type, "System.Boolean");
                 var connectorBrick = ConnectorMethod(module, storage, "GetConnectorBrickData", true, instance,
                     instance, type, "System.Int32");
                 var getPoint = ConnectorMethod(module, points, "GetPoint", true, points,

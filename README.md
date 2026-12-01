@@ -40,7 +40,7 @@ See the experimental [grid attachment requests](docs/KEEL-GRID-ATTACHMENTS.md), 
 
 See the [research gates](docs/KEEL-RESEARCH.md), [multi-input/output machines](docs/KEEL-MULTI-IO-MACHINES.md), [resource fields and surveys](docs/KEEL-RESOURCE-FIELDS.md), [managed block visuals](docs/KEEL-FUNCTIONAL.md), and [passive pivots and articulated hitches](docs/KEEL-PASSIVE-JOINTS.md) guides for the 0.2.4 registration contracts. Mods using these additions require Keel 0.2.4 or later in the 0.2 series.
 
-The test target is Windows x64 Mono, **Steam builds 26451593 / 26w45a and 26882366 / 26w48a**, Unity **6000.6.6f1**. Keel evaluates required methods, layouts, and lifecycle hooks at runtime. Its BepInEx plugin ID is `local.sevo.modplatform`.
+The test target is Windows x64 Mono, **Steam builds 26451593 / 26w45a, 26882366 / 26w48a, and 27048763 / 26w49a**, Unity **6000.6.6f1**. Keel evaluates required methods, layouts, and lifecycle hooks at runtime. Its BepInEx plugin ID is `local.sevo.modplatform`.
 
 See the [0.2.4 verification results](docs/KEEL-0.2.4-VERIFICATION.md), [framework API](docs/FRAMEWORK.md), [examples](samples/README.md), and [changelog](CHANGELOG.md).
 

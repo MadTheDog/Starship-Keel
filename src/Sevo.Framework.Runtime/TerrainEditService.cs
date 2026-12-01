@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using HarmonyLib;
 using Unity.Collections;
+using Unity.Mathematics;
 using UnityEngine;
 using VoxelEngine;
 using World;
@@ -25,6 +27,10 @@ namespace Sevo.Framework.Runtime
         private static bool asteroidsEnabled;
         private static bool reportPreflight;
         private static int lastEditFrame = -1;
+        private static Action<OctreeNodeData, float3, float>? accumulateDamage;
+        private static RemoveGrassAction? removeGrass;
+
+        private delegate void RemoveGrassAction(Vector3l systemPoint, ref OctreeNodeData node);
 
         public static bool IsAvailable => enabled && WorldSurfaceQuery.IsAvailable;
         public static bool IsAsteroidEditingAvailable => IsAvailable && asteroidsEnabled;
@@ -35,15 +41,35 @@ namespace Sevo.Framework.Runtime
         internal static void Enable(Action<string> logWarning)
         {
             warn = logWarning;
+            var damageMethod = AccessTools.DeclaredMethod(typeof(OctreeNodeResources), "AccumulateDamage",
+                new[] { typeof(OctreeNodeData), typeof(float3), typeof(float) });
+            accumulateDamage = damageMethod != null
+                ? (Action<OctreeNodeData, float3, float>)Delegate.CreateDelegate(typeof(Action<OctreeNodeData, float3, float>), damageMethod)
+                : null;
+            var grassMethod = AccessTools.DeclaredMethod(typeof(PropNodeItems), nameof(PropNodeItems.RemoveGrassAndPlants),
+                new[] { typeof(Vector3l), typeof(OctreeNodeData).MakeByRefType() });
+            if (grassMethod?.ReturnType == typeof(void))
+                removeGrass = (RemoveGrassAction)Delegate.CreateDelegate(typeof(RemoveGrassAction), grassMethod);
+            else if (grassMethod?.ReturnType == typeof(bool))
+            {
+                var typed = (RemoveGrassBoolFunc)Delegate.CreateDelegate(typeof(RemoveGrassBoolFunc), grassMethod);
+                removeGrass = (Vector3l point, ref OctreeNodeData node) => _ = typed(point, ref node);
+            }
+            else
+                removeGrass = null;
             enabled = true;
             reportPreflight = Environment.GetEnvironmentVariable("SEVO_KEEL_TERRAIN_EDIT_DIAGNOSTICS") == "1";
             lastEditFrame = -1;
         }
 
+        private delegate bool RemoveGrassBoolFunc(Vector3l systemPoint, ref OctreeNodeData node);
+
         internal static void Disable()
         {
             enabled = false;
             asteroidsEnabled = false;
+            accumulateDamage = null;
+            removeGrass = null;
             warn = null;
         }
 
@@ -176,6 +202,8 @@ namespace Sevo.Framework.Runtime
                 TerrainEditBatch.Commit(changed, node => node.Queue(), node => node.Write(),
                     node => node.Restore(), node => node.Description);
                 foreach (var prepared in changed)
+                    prepared.PersistDamage();
+                foreach (var prepared in changed)
                 {
                     try { prepared.RefreshProps(hit.SystemPosition); }
                     catch (Exception exception)
@@ -208,7 +236,7 @@ namespace Sevo.Framework.Runtime
         {
             Vector3 relativeCentre = (Vector3)node.position - centre;
             Vector3 first = relativeCentre + (Vector3)node.GetPosition(0, 0, 0);
-            int width = OctreeNodeData.DENSITY_WIDTH;
+            int width = TerrainDensityLayout.DensityWidth;
             float spacing = node.VoxelSize;
             int x = TerrainEditMath.ClosestLatticeIndex(-first.x, spacing, width);
             int y = TerrainEditMath.ClosestLatticeIndex(-first.y, spacing, width);
@@ -219,16 +247,16 @@ namespace Sevo.Framework.Runtime
 
         private static bool IsResident(OctreeNodeData node)
             => node.densityComputed && !node.isJobStarted && node.geoState == NodeGeoState.hasGeo
-                && node.densitiesId > 0 && node.densitiesId < OctreeNodeResources.voxelNodeDatas.Length / OctreeNodeData.DENSITY_COUNT
+                && node.densitiesId > 0 && node.densitiesId < OctreeNodeResources.voxelNodeDatas.Length / TerrainDensityLayout.DensityCount
                 && float.IsFinite(node.VoxelSize) && node.VoxelSize > 0f && node.treeGuid != 0;
 
         private static VoxelNodeData ReadFillMaterial(OctreeNodeData node, Vector3 hit, Vector3 normal)
         {
             Vector3 sample = hit / node.VoxelSize - normal * 0.5f;
-            int GridIndex(float value) => Mathf.Clamp(Mathf.FloorToInt(value) + OctreeNodeData.DENSITY_HW,
-                0, OctreeNodeData.DENSITY_WIDTH - 1);
+            int GridIndex(float value) => Mathf.Clamp(Mathf.FloorToInt(value) + TerrainDensityLayout.DensityHalfWidth,
+                0, TerrainDensityLayout.DensityWidth - 1);
             int index = VoxelNodeData.ToDensityId(GridIndex(sample.x), GridIndex(sample.y), GridIndex(sample.z));
-            return OctreeNodeResources.voxelNodeDatas[node.densitiesId * OctreeNodeData.DENSITY_COUNT + index];
+            return OctreeNodeResources.voxelNodeDatas[node.densitiesId * TerrainDensityLayout.DensityCount + index];
         }
 
         private static bool IsMaterialAvailable(VoxelNodeData material)
@@ -241,6 +269,7 @@ namespace Sevo.Framework.Runtime
             private OctreeNodeData node;
             private NativeArray<VoxelNodeData> samples;
             private NativeArray<VoxelNodeData> originals;
+            private List<(float3 Position, float Delta)>? damageDeltas;
             internal string Description => $"node {id} tree={node.treeGuid:x16} density={node.densitiesId}";
             internal bool Changed { get; private set; }
 
@@ -248,7 +277,7 @@ namespace Sevo.Framework.Runtime
             {
                 this.id = id;
                 this.node = node;
-                samples = new NativeArray<VoxelNodeData>(OctreeNodeData.DENSITY_COUNT, Allocator.Temp);
+                samples = new NativeArray<VoxelNodeData>(TerrainDensityLayout.DensityCount, Allocator.Temp);
             }
 
             internal void Stage(Vector3 centre, Vector3 normal, float planeOffset, float radius,
@@ -257,11 +286,13 @@ namespace Sevo.Framework.Runtime
                 OctreeNodeResources.CopyDensityDataToArray(node.densitiesId, samples);
                 float scale = node.VoxelSize;
                 Vector3 relativeCentre = (Vector3)node.position - centre;
-                for (int z = 0; z < OctreeNodeData.DENSITY_WIDTH; z++)
-                for (int y = 0; y < OctreeNodeData.DENSITY_WIDTH; y++)
-                for (int x = 0; x < OctreeNodeData.DENSITY_WIDTH; x++)
+                int width = TerrainDensityLayout.DensityWidth;
+                for (int z = 0; z < width; z++)
+                for (int y = 0; y < width; y++)
+                for (int x = 0; x < width; x++)
                 {
-                    Vector3 offset = relativeCentre + (Vector3)node.GetPosition(x, y, z);
+                    float3 localSample = node.GetPosition(x, y, z);
+                    Vector3 offset = relativeCentre + (Vector3)localSample;
                     if (offset.sqrMagnitude >= radius * radius) continue;
                     int index = VoxelNodeData.ToDensityId(x, y, z);
                     var original = samples[index];
@@ -278,8 +309,17 @@ namespace Sevo.Framework.Runtime
                     }
                     if (!Changed) originals = new NativeArray<VoxelNodeData>(samples, Allocator.Temp);
                     samples[index] = next;
+                    if (accumulateDamage != null)
+                        (damageDeltas ??= new List<(float3, float)>()).Add((node.position + localSample, (next.Density - original.Density) * scale));
                     Changed = true;
                 }
+            }
+
+            internal void PersistDamage()
+            {
+                if (accumulateDamage == null || damageDeltas == null) return;
+                foreach (var entry in damageDeltas)
+                    accumulateDamage(node, entry.Position, entry.Delta);
             }
 
             internal void Queue()
@@ -309,7 +349,7 @@ namespace Sevo.Framework.Runtime
 
             internal void RefreshProps(Vector3l systemPoint)
             {
-                try { PropNodeItems.RemoveGrassAndPlants(systemPoint, ref node); }
+                try { removeGrass?.Invoke(systemPoint, ref node); }
                 finally { OctreeNodeResources.OctreeNodeDatas[id] = node; }
             }
 

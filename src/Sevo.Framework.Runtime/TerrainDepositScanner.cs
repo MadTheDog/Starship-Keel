@@ -58,9 +58,12 @@ namespace Sevo.Framework.Runtime
                 postfix: new HarmonyMethod(type, nameof(AfterFrame)) { priority = Priority.Last });
             harmony.Patch(AccessTools.DeclaredMethod(typeof(OreScannerResources), nameof(OreScannerResources.OnGameReload), Type.EmptyTypes),
                 postfix: new HarmonyMethod(type, nameof(Clear)));
-            harmony.Patch(AccessTools.DeclaredMethod(typeof(OctreeNodeJobs), "OnComputeGeoJobFinished",
-                    new[] { typeof(OctreeNodeJobs.Job_GeoCompute) }),
-                prefix: new HarmonyMethod(type, nameof(FilterRegisteredStockAliases)));
+            var geoFinished = AccessTools.DeclaredMethod(typeof(OctreeNodeJobs), "OnComputeGeoJobFinished",
+                    new[] { typeof(OctreeNodeJobs.Job_GeoCompute), typeof(float) })
+                ?? AccessTools.DeclaredMethod(typeof(OctreeNodeJobs), "OnComputeGeoJobFinished",
+                    new[] { typeof(OctreeNodeJobs.Job_GeoCompute) })
+                ?? throw new MissingMethodException("OctreeNodeJobs.OnComputeGeoJobFinished");
+            harmony.Patch(geoFinished, prefix: new HarmonyMethod(type, nameof(FilterRegisteredStockAliases)));
             overlay = host.AddComponent<TerrainDepositLabels>();
             threadId = Environment.CurrentManagedThreadId;
             warning = log;
@@ -149,17 +152,18 @@ namespace Sevo.Framework.Runtime
                 lock (Styles) if (Styles.Count == 0) return;
                 var records = __0.oreScannerDatas;
                 var voxels = __0.voxelDatas;
-                if (!records.IsCreated || records.Length == 0 || records.Length > OctreeNodeData.DENSITY_COUNT
-                    || !voxels.IsCreated || voxels.Length != OctreeNodeData.DENSITY_COUNT)
+                if (!records.IsCreated || records.Length == 0 || records.Length > TerrainDensityLayout.DensityCount
+                    || !voxels.IsCreated || voxels.Length != TerrainDensityLayout.DensityCount)
                     return;
 
                 List<int>? remove = null;
+                int densityWidth = TerrainDensityLayout.DensityWidth;
                 for (int i = 0; i < records.Length; i++)
                 {
                     var record = records[i];
                     var coord = record.coordinate;
-                    if (record.transformId != __0.node.transformId || (uint)coord.x >= OctreeNodeData.DENSITY_WIDTH
-                        || (uint)coord.y >= OctreeNodeData.DENSITY_WIDTH || (uint)coord.z >= OctreeNodeData.DENSITY_WIDTH)
+                    if (record.transformId != __0.node.transformId || (uint)coord.x >= densityWidth
+                        || (uint)coord.y >= densityWidth || (uint)coord.z >= densityWidth)
                         continue;
                     var voxel = voxels[VoxelNodeData.ToDensityId(coord.x, coord.y, coord.z)];
                     int material = voxel.MainTexId;
@@ -235,9 +239,9 @@ namespace Sevo.Framework.Runtime
                 var localOrigin = transform.SystemToLocal(origin);
                 float localRange = OreScannerResources.PLAYER_SCANNER_RANGE / transform.scale;
                 float squaredRange = localRange * localRange;
-                int start = node.densitiesId * OctreeNodeData.DENSITY_COUNT;
-                const int padding = OctreeNodeData.DENSITY_HW - OctreeNodeData.VOXEL_HW;
-                const int end = padding + OctreeNodeData.VOXEL_WIDTH;
+                int start = node.densitiesId * TerrainDensityLayout.DensityCount;
+                int padding = TerrainDensityLayout.VoxelPadding;
+                int end = padding + TerrainDensityLayout.VoxelWidth;
                 for (int z = padding; z < end; z++)
                 for (int y = padding; y < end; y++)
                 for (int x = padding; x < end; x++)
@@ -318,7 +322,7 @@ namespace Sevo.Framework.Runtime
             if (node.treeGuid == 0 || !node.densityComputed || node.isJobStarted || !node.IsLeaf
                 || node.geoState != NodeGeoState.hasGeo || node.fadeState == NodeFadeState.fadeOut
                 || (node.planetGenerationId == 0 && node.asteroidId <= 0)
-                || node.densitiesId <= 0 || node.densitiesId >= OctreeNodeResources.voxelNodeDatas.Length / OctreeNodeData.DENSITY_COUNT
+                || node.densitiesId <= 0 || node.densitiesId >= OctreeNodeResources.voxelNodeDatas.Length / TerrainDensityLayout.DensityCount
                 || node.transformId <= 0 || node.transformId >= SkyTransformData.datas.Length
                 || !float.IsFinite(node.VoxelSize) || node.VoxelSize <= 0f)
                 return false;
@@ -336,7 +340,7 @@ namespace Sevo.Framework.Runtime
                 || !TryReadNode(node, out var transform)
                 || !TerrainMaterialRegistration.TryGetId(mark.Style.MaterialKey, out byte id) || id != mark.Material)
                 return false;
-            var voxel = OctreeNodeResources.voxelNodeDatas[node.densitiesId * OctreeNodeData.DENSITY_COUNT + mark.Index];
+            var voxel = OctreeNodeResources.voxelNodeDatas[node.densitiesId * TerrainDensityLayout.DensityCount + mark.Index];
             if (voxel.density >= 0 || voxel.MainTexId != id) return false;
             mark.Position = transform.LocalToSystem(mark.LocalPosition);
             return true;

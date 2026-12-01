@@ -50,7 +50,7 @@ namespace Sevo.Framework.Runtime
                     || identityCalls == null || !identityCalls.SequenceEqual(new[] { "System.Int32 " + node + "::planetShaderId",
                         "System.UInt64 " + node + "::treeGuid" })
                     || !Uses(identity, "System.String", "Format", Code.Call)
-                    || !Uses(spawn, node, "isDensityFromSave", Code.Ldfld)
+                    || (!Uses(spawn, node, "hasSavedProps", Code.Ldfld) && !Uses(spawn, node, "isDensityFromSave", Code.Ldfld))
                     || voxelSize?.Next?.OpCode.Code != Code.Ldc_R4 || (float)voxelSize.Next.Operand != 16
                     || voxelSize.Next.Next?.OpCode.Code is not (Code.Bne_Un or Code.Bne_Un_S)
                     || !Uses(spawn, node, "planetGenerationId", Code.Ldfld)

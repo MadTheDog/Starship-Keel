@@ -49,8 +49,7 @@ namespace Sevo.Framework.Runtime
 
                 var normalize = RequireTerrainProviderMethod(module, Planet, "Initialize", false, TerrainVoid, "System.Single");
                 RequireTerrainFieldsPreserved(normalize, Planet, PlanetProviderFields);
-                var dispatch = RequireTerrainProviderMethod(module, TerrainCompute, "Dispatch", false, TerrainVoid,
-                    "System.Int32", TerrainCompute + "/JobNodeData");
+                var dispatch = FindTerrainDensityDispatch(module);
                 if (TerrainProviderCall(dispatch, normalize) < 0 || !dispatch.Body.Instructions.Any(instruction =>
                     TerrainProviderField(instruction, Code.Ldsflda, TerrainPlanetResources, "Datas")))
                     throw new InvalidOperationException("Native planet terrain compute source changed.");
@@ -89,8 +88,7 @@ namespace Sevo.Framework.Runtime
                 if (TerrainProviderCall(instance, create) < 0 || !instance.Body.Instructions.Any(instruction =>
                     TerrainProviderField(instruction, Code.Ldsflda, TerrainPlanetResources, "AsteroidGenDatas")))
                     throw new InvalidOperationException("Native asteroid instance template binding changed.");
-                var dispatch = RequireTerrainProviderMethod(module, TerrainCompute, "Dispatch", false, TerrainVoid,
-                    "System.Int32", TerrainCompute + "/JobNodeData");
+                var dispatch = FindTerrainDensityDispatch(module);
                 var immediate = RequireTerrainProviderMethod(module, TerrainCompute, "DispatchImmediate", false, TerrainVoid,
                     "World.Terrain.OctreeNodeData", TerrainAsteroidInstance, "World.Terrain.VoxelNodeData[]");
                 foreach (var consumer in new[] { dispatch, immediate })

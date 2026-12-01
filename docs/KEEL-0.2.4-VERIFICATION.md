@@ -2,7 +2,9 @@
 
 ## Automated checks
 
-The Release framework test executable passed 613 checks on each Windows x64 Mono reference set, Steam build **26451593 / 26w45a** and **26882366 / 26w48a**. Both builds completed with zero warnings and errors. The suite includes native contract mutations, changed assembly identities, conflicting saved slots, singleton collider construction, stale menu actions, save isolation, and interrupted machine jobs. The save isolation test changes the character while keeping the seed constant, then changes the seed while keeping the character constant.
+The Release framework test executable passed 662 checks on Windows x64 Mono reference sets across **Steam builds 26451593 / 26w45a, 26882366 / 26w48a, and 27048763 / 26w49a** (built against 27048763 / 26w49a with zero warnings and zero errors), and all 103 `ContractAudit` capability evaluations passed on all three builds. The suite includes native contract mutations, changed assembly identities, dynamic terrain density lattice invariants, renamed render culling types, dual terrain persistence paths (region damage tree on 26w49a and chunk save queue on 26w48a/26w45a), passive pivot and articulated hitch contracts, conflicting saved slots, singleton collider construction, stale menu actions, save isolation, and interrupted machine jobs. The save isolation test changes the character while keeping the seed constant, then changes the seed while keeping the character constant.
+
+Note: in-game isolated runtime observations below were collected on 26w45a/26w48a; 26w49a verification for this release covers compilation, all 103 `ContractAudit` evaluations, 662 automated framework checks, modular receiver contract checks, and Starship Uplink **Add from GitHub** end-to-end installation.
 
 ## Isolated game observations
 

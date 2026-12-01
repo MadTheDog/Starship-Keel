@@ -7,7 +7,13 @@
 - Recognize the 26w48a Creative inventory action path when auditing item Codex entries.
 
 - Add reusable client services for paint tools and palettes (`PaintToolService`, `PaintColor32`, `PaintPaletteDefinition`), native Settings → Controls keybinds (`KeybindService`), native modal menu focus ownership (`ModalMenuService`), and ship piloting targeting & F-menu contextual actions (`ShipInteractionService`) with per-feature contract audits (`paintTools`, `keybinds`, `modalMenus`, `shipInteraction`) and unit tests. See [KEEL-PAINT-AND-UI.md](docs/KEEL-PAINT-AND-UI.md).
-- Use `AccessTools.StructFieldRefAccess` for `CrusherCommandData` and `FurnaceCommandData` slot ID fields in `MachineNativeState` so `Sevo.Framework.Runtime` builds cleanly against Steam build 26882366 / 26w48a while keeping 0.2.x compatibility.
+- Add opt-in Passive / Free-Pivot Joint Mode (`PassivePivotService`) for rotors and hinges and Two-Body Articulated Hitch Service (`ArticulatedHitchService`) with per-feature contract audits (`passivePivots`, `articulatedHitches`). See [KEEL-PASSIVE-JOINTS.md](docs/KEEL-PASSIVE-JOINTS.md).
+- Add compatibility with Starship EVO **Steam build 27048763 / 26w49a** while retaining compatibility with **26882366 / 26w48a** and **26451593 / 26w45a**:
+  - Replace hardcoded terrain chunk density constants (`20 / 10 / 8000`) with runtime and Cecil discovery (`TerrainDensityLayout` / `ReadTerrainDensityLayout`) so compiled IL adapts automatically to native `OctreeNodeData` lattice dimensions (`16 / 8 / 4096` on 26w49a, `20 / 10 / 8000` on 26w48a/26w45a).
+  - Discover the native render culling struct (`RenderableCullingData` / `RenderData`) and culling buffer (`RenderableCullingBuffer` / `BrickCullingBuffer`) dynamically in `ContractAudit.AttachmentVisuals` and `ContractAudit.ModularReceiverRendering`, and update `ReceiverModularRendering` for `RenderableCullingData` and `Brick.RegisterRenderData(..., bool checkFrame)`.
+  - Support the 26w49a octree region/damage-tree terrain edit persistence (`OctreeNodeResources.AccumulateDamage`, `RecordMiningDamage`, `RefreshMiningDamage`, `ApplyTerrainEdits`, `MarkAsteroidWithSaveData`, `PropNodeItems.RemoveGrassAndPlants` returning `bool`) alongside the legacy chunk-save queue.
+  - Support 26w49a async readback publication (`DensityComputeJob.CompleteDensityReadback`), 1-parameter `DensityComputeJob.Dispatch(JobNodeData)`, 2-parameter `OctreeNodeJobs.OnComputeGeoJobFinished(Job_GeoCompute, float)`, 7-parameter `StorageConnectionLogic.SetConnector(..., bool checkFrame)`, and `OctreeNodeData.hasSavedProps`.
+- Use `AccessTools.StructFieldRefAccess` for `CrusherCommandData` and `FurnaceCommandData` slot ID fields in `MachineNativeState` so `Sevo.Framework.Runtime` builds cleanly against Steam builds 26882366 / 26w48a and 27048763 / 26w49a while keeping 0.2.x compatibility.
 
 ## 0.2.3
 

@@ -250,8 +250,12 @@ namespace Sevo.Framework.Runtime
                     || !push.Any(instruction => instruction.OpCode.Code == Code.Initobj
                         && instruction.Operand is TypeReference type && type.FullName == shape))
                     throw new InvalidOperationException("Native 12-triangle cluster expansion or padding changed.");
-                One(push, instruction => FieldUse(instruction, Code.Stfld, "VoxelEngine.RenderData", "clusterStart"), "render cluster start");
-                One(push, instruction => FieldUse(instruction, Code.Stfld, "VoxelEngine.RenderData", "clusterCount"), "render cluster count");
+                var renderType = module.GetType(voxelMesh)?.Fields
+                    .SingleOrDefault(field => field.Name == "renderData1" && !field.IsStatic && field.IsPublic)
+                    ?.FieldType.FullName
+                    ?? throw new InvalidOperationException("Missing native render record field on VoxelMesh.");
+                One(push, instruction => FieldUse(instruction, Code.Stfld, renderType, "clusterStart"), "render cluster start");
+                One(push, instruction => FieldUse(instruction, Code.Stfld, renderType, "clusterCount"), "render cluster count");
 
                 var layout = module.GetType(shape);
                 var shapeFields = new (string Name, string Type)[]

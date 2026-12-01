@@ -127,7 +127,7 @@ namespace Sevo.Framework.Runtime
             if (!ActiveOnMainThread() || head == 0) return head;
             try
             {
-                if (!records.IsCreated || records.Length > OctreeNodeData.DENSITY_COUNT)
+                if (!records.IsCreated || records.Length > TerrainDensityLayout.DensityCount)
                     throw new InvalidOperationException("Native ore record count exceeded the node bounds.");
                 var data = readData!();
                 int id = head;
@@ -156,9 +156,9 @@ namespace Sevo.Framework.Runtime
         {
             var coord = record.coordinate;
             if (!TerrainDepositScanner.IsAvailable || record.transformId == 0 || record.transformId != node.transformId
-                || !voxels.IsCreated || voxels.Length != OctreeNodeData.DENSITY_COUNT
-                || (uint)coord.x >= OctreeNodeData.DENSITY_WIDTH || (uint)coord.y >= OctreeNodeData.DENSITY_WIDTH
-                || (uint)coord.z >= OctreeNodeData.DENSITY_WIDTH)
+                || !voxels.IsCreated || voxels.Length != TerrainDensityLayout.DensityCount
+                || (uint)coord.x >= TerrainDensityLayout.DensityWidth || (uint)coord.y >= TerrainDensityLayout.DensityWidth
+                || (uint)coord.z >= TerrainDensityLayout.DensityWidth)
                 return false;
 
             var voxel = voxels[VoxelNodeData.ToDensityId(coord.x, coord.y, coord.z)];
@@ -193,7 +193,7 @@ namespace Sevo.Framework.Runtime
                 var data = readData!();
                 for (int visited = 0; id != 0; visited++)
                 {
-                    if (visited >= OctreeNodeData.DENSITY_COUNT)
+                    if (visited >= TerrainDensityLayout.DensityCount)
                         throw new InvalidOperationException("Native ore row chain exceeded the node bounds.");
                     var row = ReadRow(data, id);
                     if (!coordinate.HasValue || row.coordinate == coordinate.Value)

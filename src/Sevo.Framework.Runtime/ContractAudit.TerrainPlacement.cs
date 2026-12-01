@@ -15,11 +15,64 @@ namespace Sevo.Framework.Runtime
         private const string PlacementReadback = "UnityEngine.Rendering.AsyncGPUReadbackRequest";
         private const string PlacementVoxels = "Unity.Collections.NativeArray`1<" + PlacementVoxel + ">";
 
+        internal readonly struct TerrainDensityConstants
+        {
+            internal TerrainDensityConstants(int densityWidth, int densityHalfWidth, int densityCount, int voxelWidth, int voxelHalfWidth)
+            {
+                DensityWidth = densityWidth;
+                DensityHalfWidth = densityHalfWidth;
+                DensityCount = densityCount;
+                VoxelWidth = voxelWidth;
+                VoxelHalfWidth = voxelHalfWidth;
+            }
+
+            internal int DensityWidth { get; }
+            internal int DensityHalfWidth { get; }
+            internal int DensityCount { get; }
+            internal int VoxelWidth { get; }
+            internal int VoxelHalfWidth { get; }
+        }
+
+        internal static TerrainDensityConstants ReadTerrainDensityLayout(ModuleDefinition module)
+        {
+            var node = module.GetType(PlacementNode) ?? throw new InvalidOperationException("Missing native terrain node type.");
+            int ReadLiteral(string name)
+            {
+                var field = node.Fields.SingleOrDefault(candidate => candidate.Name == name && candidate.IsLiteral);
+                if (field?.Constant == null)
+                    throw new InvalidOperationException("Missing native terrain density constant: " + name);
+                return Convert.ToInt32(field.Constant);
+            }
+
+            int densityWidth = ReadLiteral("DENSITY_WIDTH");
+            int densityHalfWidth = ReadLiteral("DENSITY_HW");
+            int densityCount = ReadLiteral("DENSITY_COUNT");
+            int voxelWidth = ReadLiteral("VOXEL_WIDTH");
+            int voxelHalfWidth = ReadLiteral("VOXEL_HW");
+            if (densityWidth <= 0 || densityWidth > 128 || densityHalfWidth * 2 != densityWidth
+                || densityCount != densityWidth * densityWidth * densityWidth
+                || voxelWidth <= 0 || voxelWidth > densityWidth || voxelHalfWidth * 2 != voxelWidth
+                || densityHalfWidth < voxelHalfWidth)
+                throw new InvalidOperationException("Native terrain density lattice invariants failed.");
+            return new TerrainDensityConstants(densityWidth, densityHalfWidth, densityCount, voxelWidth, voxelHalfWidth);
+        }
+
+        private static MethodDefinition FindTerrainDensityDispatch(ModuleDefinition module)
+        {
+            const string jobNode = PlacementCompute + "/JobNodeData";
+            var method = Method(module, PlacementCompute, "Dispatch", false, TerrainVoid, jobNode)
+                ?? Method(module, PlacementCompute, "Dispatch", false, TerrainVoid, "System.Int32", jobNode);
+            if (method?.HasBody != true)
+                throw new InvalidOperationException("Missing managed terrain provider dependency: " + PlacementCompute + ".Dispatch");
+            return method;
+        }
+
         public static CapabilityResult EvaluateTerrainPlacement(ModuleDefinition module)
         {
             const string capability = "terrainPlacement";
             try
             {
+                var layout = ReadTerrainDensityLayout(module);
                 var voxel = module.GetType(PlacementVoxel);
                 var fields = voxel?.Fields.Where(field => !field.IsStatic).ToArray();
                 if (voxel?.IsSequentialLayout != true || !voxel.IsValueType || fields == null
@@ -45,7 +98,7 @@ namespace Sevo.Framework.Runtime
                 var gpuBuffer = constructor.Body.Instructions.FirstOrDefault(instruction => instruction.OpCode.Code == Code.Newobj
                     && instruction.Operand is MethodReference method && method.DeclaringType.FullName == "UnityEngine.ComputeBuffer");
                 if (gpuBuffer?.Previous?.Previous == null || Constant(gpuBuffer.Previous) != 8
-                    || Constant(gpuBuffer.Previous.Previous) != TerrainPlacement.VoxelCount)
+                    || Constant(gpuBuffer.Previous.Previous) != layout.DensityCount)
                     throw new InvalidOperationException("Terrain density GPU buffer size or stride changed.");
 
                 var readback = RequireTerrainProviderMethod(module, PlacementCompute, "OnReadbackFinished", false, TerrainVoid, PlacementReadback);
@@ -54,22 +107,47 @@ namespace Sevo.Framework.Runtime
                     throw new InvalidOperationException("Native async terrain readback callback changed.");
                 var publish = RequireTerrainProviderMethod(module, PlacementCompute, "CheckForFinishedJobs", true, TerrainVoid);
                 var instructions = publish.Body.Instructions;
-                var copy = instructions.SingleOrDefault(instruction => TerrainPlacementCall(instruction, PlacementNodes, "SetVoxelData"));
-                var ordinal = copy == null ? -1 : instructions.IndexOf(copy);
-                if (ordinal < 6 || publish.Body.Variables.Count < 3
-                    || publish.Body.Variables[1].VariableType.FullName != PlacementCompute
-                    || publish.Body.Variables[2].VariableType.FullName != PlacementNode
-                    || !TerrainProviderField(instructions[ordinal - 1], Code.Ldfld, PlacementCompute, "voxelNodeDatas")
-                    || instructions[ordinal - 2].OpCode.Code != Code.Ldloc_1
-                    || !TerrainProviderField(instructions[ordinal - 3], Code.Ldflda, PlacementNode, "densitiesId")
-                    || instructions[ordinal - 4].OpCode.Code != Code.Ldloca_S
-                    || instructions[ordinal - 4].Operand is not VariableDefinition local || local.Index != 2
-                    || instructions[ordinal - 5].OpCode.Code is not (Code.Brfalse or Code.Brfalse_S)
-                    || instructions[ordinal - 5].Operand is not Instruction invalidNode || instructions.IndexOf(invalidNode) <= ordinal
-                    || !TerrainPlacementCall(instructions[ordinal - 6], PlacementCompute + "/JobNodeData", "IsValid")
-                    || !instructions.Skip(ordinal + 1).Any(instruction => TerrainProviderField(instruction, Code.Ldsfld,
-                        "World.Terrain.OctreeNodeJobs", "toGeoCompute")))
-                    throw new InvalidOperationException("Native valid-node readback publication changed.");
+                var completeReadback = Method(module, PlacementCompute, "CompleteDensityReadback", true, TerrainVoid,
+                    PlacementCompute + "/JobNodeData", PlacementVoxels);
+                if (completeReadback?.HasBody == true)
+                {
+                    var callComplete = instructions.SingleOrDefault(instruction =>
+                        TerrainPlacementCall(instruction, PlacementCompute, "CompleteDensityReadback"));
+                    int callIndex = callComplete == null ? -1 : instructions.IndexOf(callComplete);
+                    if (callIndex < 4 || publish.Body.Variables.Count < 2
+                        || publish.Body.Variables[1].VariableType.FullName != PlacementCompute
+                        || instructions[callIndex - 4].OpCode.Code != Code.Ldloc_1
+                        || !TerrainProviderField(instructions[callIndex - 3], Code.Ldfld, PlacementCompute, "jobNodeData")
+                        || instructions[callIndex - 2].OpCode.Code != Code.Ldloc_1
+                        || !TerrainProviderField(instructions[callIndex - 1], Code.Ldfld, PlacementCompute, "voxelNodeDatas"))
+                        throw new InvalidOperationException("Native completed readback dispatch changed.");
+                    var body = completeReadback.Body.Instructions;
+                    var valid = body.SingleOrDefault(instruction => TerrainPlacementCall(instruction, PlacementCompute + "/JobNodeData", "IsValid"));
+                    var setVoxel = body.FirstOrDefault(instruction => TerrainPlacementCall(instruction, PlacementNodes, "SetVoxelData"));
+                    if (valid == null || setVoxel == null || body.IndexOf(valid) >= body.IndexOf(setVoxel)
+                        || !body.Any(instruction => TerrainProviderField(instruction, Code.Ldsfld,
+                            "World.Terrain.OctreeNodeJobs", "toGeoCompute")))
+                        throw new InvalidOperationException("Native valid-node readback publication changed.");
+                }
+                else
+                {
+                    var copy = instructions.SingleOrDefault(instruction => TerrainPlacementCall(instruction, PlacementNodes, "SetVoxelData"));
+                    var ordinal = copy == null ? -1 : instructions.IndexOf(copy);
+                    if (ordinal < 6 || publish.Body.Variables.Count < 3
+                        || publish.Body.Variables[1].VariableType.FullName != PlacementCompute
+                        || publish.Body.Variables[2].VariableType.FullName != PlacementNode
+                        || !TerrainProviderField(instructions[ordinal - 1], Code.Ldfld, PlacementCompute, "voxelNodeDatas")
+                        || instructions[ordinal - 2].OpCode.Code != Code.Ldloc_1
+                        || !TerrainProviderField(instructions[ordinal - 3], Code.Ldflda, PlacementNode, "densitiesId")
+                        || instructions[ordinal - 4].OpCode.Code != Code.Ldloca_S
+                        || instructions[ordinal - 4].Operand is not VariableDefinition local || local.Index != 2
+                        || instructions[ordinal - 5].OpCode.Code is not (Code.Brfalse or Code.Brfalse_S)
+                        || instructions[ordinal - 5].Operand is not Instruction invalidNode || instructions.IndexOf(invalidNode) <= ordinal
+                        || !TerrainPlacementCall(instructions[ordinal - 6], PlacementCompute + "/JobNodeData", "IsValid")
+                        || !instructions.Skip(ordinal + 1).Any(instruction => TerrainProviderField(instruction, Code.Ldsfld,
+                            "World.Terrain.OctreeNodeJobs", "toGeoCompute")))
+                        throw new InvalidOperationException("Native valid-node readback publication changed.");
+                }
                 var copyMethod = RequireTerrainProviderMethod(module, PlacementNodes, "SetVoxelData", true, TerrainVoid,
                     "System.Int32&", PlacementVoxels);
                 if (!copyMethod.IsPublic)
@@ -106,6 +184,7 @@ namespace Sevo.Framework.Runtime
             const string int32 = "System.Int32";
             try
             {
+                var layout = ReadTerrainDensityLayout(module);
                 if (!Field(module, PlacementNode, "position", float3, false))
                     throw new InvalidOperationException("Planet node coordinates changed.");
                 var radius = RequireTerrainProviderMethod(module, TerrainBody, "get_radius", false, "System.Single");
@@ -115,21 +194,22 @@ namespace Sevo.Framework.Runtime
                 if (!radius.IsPublic || !position.IsPublic || !size.IsPublic || centreCode.Length != 23
                     || centreCode[0].OpCode.Code != Code.Ldarg_0
                     || !TerrainPlacementCall(centreCode[1], PlacementNode, size.Name)
-                    || !TerrainPlacementAxis(centreCode, 2, Code.Ldarg_1)
-                    || !TerrainPlacementAxis(centreCode, 8, Code.Ldarg_2)
-                    || !TerrainPlacementAxis(centreCode, 14, Code.Ldarg_3)
+                    || !TerrainPlacementAxis(centreCode, 2, Code.Ldarg_1, layout.DensityHalfWidth)
+                    || !TerrainPlacementAxis(centreCode, 8, Code.Ldarg_2, layout.DensityHalfWidth)
+                    || !TerrainPlacementAxis(centreCode, 14, Code.Ldarg_3, layout.DensityHalfWidth)
                     || centreCode[20].OpCode.Code != Code.Newobj
                     || centreCode[20].Operand is not MethodReference constructor || constructor.DeclaringType.FullName != float3
                     || !TerrainPlacementCall(centreCode[21], float3, "op_Multiply") || centreCode[22].OpCode.Code != Code.Ret)
                     throw new InvalidOperationException("Native planet voxel centres changed.");
 
                 var index = RequireTerrainProviderMethod(module, PlacementVoxel, "ToDensityId", true, int32, int32, int32, int32);
-                var code = index.Body.Instructions;
-                if (!code.Select(instruction => instruction.OpCode.Code).SequenceEqual(new[]
-                    {
-                        Code.Ldarg_0, Code.Ldarg_1, Code.Ldc_I4_S, Code.Mul, Code.Add,
-                        Code.Ldarg_2, Code.Ldc_I4_S, Code.Mul, Code.Ldc_I4_S, Code.Mul, Code.Add, Code.Ret
-                    }) || Constant(code[2]) != 20 || Constant(code[6]) != 20 || Constant(code[8]) != 20)
+                var code = index.Body.Instructions.Where(instruction => instruction.OpCode.Code != Code.Nop).ToArray();
+                if (code.Length != 12
+                    || code[0].OpCode.Code != Code.Ldarg_0 || code[1].OpCode.Code != Code.Ldarg_1
+                    || !MatchesConstant(code[2], layout.DensityWidth) || code[3].OpCode.Code != Code.Mul || code[4].OpCode.Code != Code.Add
+                    || code[5].OpCode.Code != Code.Ldarg_2 || !MatchesConstant(code[6], layout.DensityWidth)
+                    || code[7].OpCode.Code != Code.Mul || !MatchesConstant(code[8], layout.DensityWidth)
+                    || code[9].OpCode.Code != Code.Mul || code[10].OpCode.Code != Code.Add || code[11].OpCode.Code != Code.Ret)
                     throw new InvalidOperationException("Native density sample ordering changed.");
 
                 var geometry = module.GetType("World.Terrain.OctreeNodeJobs/Job_GeoCompute")?.Methods
@@ -141,8 +221,7 @@ namespace Sevo.Framework.Runtime
                     TerrainProviderField(instruction, Code.Ldfld, PlacementNode, "position"));
                 if (nodePosition == null || !instructions.Skip(instructions.IndexOf(nodePosition) + 1).Take(26)
                     .Any(instruction => TerrainPlacementCall(instruction, "Unity.Mathematics.math", "length"))
-                    || !instructions.Skip(instructions.IndexOf(nodePosition) + 1).Take(16)
-                    .Any(instruction => TerrainPlacementCall(instruction, PlacementNode, "GetPosition")))
+                    || !instructions.Any(instruction => TerrainPlacementCall(instruction, PlacementNode, "GetPosition")))
                     throw new InvalidOperationException("Native planet geometry no longer uses body-relative voxel centres.");
 
                 return new CapabilityResult(capability, true, "Native planet radius, voxel centres and density ordering validated.");
@@ -158,8 +237,7 @@ namespace Sevo.Framework.Runtime
             const string capability = "asteroidDepositCoordinates";
             try
             {
-                var dispatch = RequireTerrainProviderMethod(module, PlacementCompute, "Dispatch", false, TerrainVoid,
-                    "System.Int32", PlacementCompute + "/JobNodeData");
+                var dispatch = FindTerrainDensityDispatch(module);
                 var immediate = RequireTerrainProviderMethod(module, PlacementCompute, "DispatchImmediate", false,
                     TerrainVoid, PlacementNode, TerrainAsteroidInstance, PlacementVoxel + "[]");
                 foreach (var method in new[] { dispatch, immediate })
@@ -207,12 +285,39 @@ namespace Sevo.Framework.Runtime
                     || decode[4].OpCode.Code is not (Code.Div or Code.Mul) || decode[5].OpCode.Code != Code.Ret)
                     throw new InvalidOperationException("Native terrain density no longer preserves the packed sign.");
 
-                var mining = RequireTerrainProviderMethod(module, PlacementNodes, "UpdateDensitiesOnNode", true,
+                var legacyMining = Method(module, PlacementNodes, "UpdateDensitiesOnNode", true,
                     TerrainVoid, "System.Int32", "Unity.Mathematics.float3", "Manager.ImpactData", "Vector3l");
-                if (!mining.Body.Instructions.Any(instruction =>
-                    TerrainPlacementCall(instruction, PlacementVoxel, density.Name)
-                    && instruction.Next is { OpCode.Code: Code.Ldc_R4, Operand: 0f }
-                    && instruction.Next.Next?.OpCode.Code == Code.Clt))
+                var regionMining = Method(module, PlacementNodes, "RecordMiningDamage", true,
+                    "System.Boolean", PlacementNode, "Unity.Mathematics.float3", "Manager.ImpactData",
+                    "Unity.Collections.NativeList`1<System.Int32>", PlacementVoxel + "&");
+                bool solidNegative;
+                if (legacyMining?.HasBody == true)
+                {
+                    solidNegative = legacyMining.Body.Instructions.Any(instruction =>
+                        TerrainPlacementCall(instruction, PlacementVoxel, density.Name)
+                        && instruction.Next is { OpCode.Code: Code.Ldc_R4, Operand: 0f }
+                        && instruction.Next.Next?.OpCode.Code == Code.Clt);
+                }
+                else if (regionMining?.HasBody == true)
+                {
+                    var il = regionMining.Body.Instructions;
+                    var storedDensity = il.Where(instruction =>
+                        TerrainPlacementCall(instruction, PlacementVoxel, density.Name)
+                        && instruction.Next?.OpCode.Code is Code.Stloc or Code.Stloc_S
+                        && instruction.Next.Operand is VariableDefinition)
+                        .Select(instruction => (VariableDefinition)instruction.Next.Operand)
+                        .Distinct().ToArray();
+                    solidNegative = storedDensity.Any(local => il.Any(instruction =>
+                        instruction.OpCode.Code is Code.Ldloc or Code.Ldloc_S
+                        && ReferenceEquals(instruction.Operand, local)
+                        && instruction.Next is { OpCode.Code: Code.Ldc_R4, Operand: 0f }
+                        && instruction.Next.Next?.OpCode.Code == Code.Clt));
+                }
+                else
+                {
+                    throw new InvalidOperationException("Missing managed terrain mining density check.");
+                }
+                if (!solidNegative)
                     throw new InvalidOperationException("Stock mining no longer identifies solid samples by negative density.");
 
                 return new CapabilityResult(capability, true, "Body-local voxel coordinates and stock solid density polarity validated.");
@@ -223,9 +328,15 @@ namespace Sevo.Framework.Runtime
             }
         }
 
-        private static bool TerrainPlacementAxis(Instruction[] code, int start, Code argument)
+        private static bool MatchesConstant(Instruction instruction, int expected)
+        {
+            try { return Constant(instruction) == expected; }
+            catch { return false; }
+        }
+
+        private static bool TerrainPlacementAxis(Instruction[] code, int start, Code argument, int densityHalfWidth)
             => code[start].OpCode.Code == argument
-                && (code[start + 1].OpCode.Code is Code.Ldc_I4 or Code.Ldc_I4_S) && Constant(code[start + 1]) == 10
+                && MatchesConstant(code[start + 1], densityHalfWidth)
                 && code[start + 2].OpCode.Code == Code.Sub && code[start + 3].OpCode.Code == Code.Conv_R4
                 && code[start + 4].OpCode.Code == Code.Ldc_R4 && Equals(code[start + 4].Operand, 0.5f)
                 && code[start + 5].OpCode.Code == Code.Add;

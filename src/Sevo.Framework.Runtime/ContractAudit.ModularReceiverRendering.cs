@@ -12,14 +12,22 @@ namespace Sevo.Framework.Runtime
         {
             const string capability = "modularReceiverRendering";
             const string brick = "VoxelEngine.Brick", data = "VoxelEngine.BrickInstanceData";
-            const string render = "VoxelEngine.RenderData", renderer = "VoxelEngine.EvoRenderer";
-            const string ids = "VoxelEngine.BrickIds", culling = "VoxelEngine.BrickCullingBuffer";
+            const string voxelMesh = "VoxelEngine.VoxelMesh", renderer = "VoxelEngine.EvoRenderer";
+            const string ids = "VoxelEngine.BrickIds";
             const string resources = "VoxelEngine.BrickRenderDataResources";
             const string v = "System.Void", i = "System.Int32", b = "System.Boolean";
             try
             {
+                var render = module.GetType(voxelMesh)?.Fields
+                    .SingleOrDefault(field => field.Name == "renderData1" && !field.IsStatic && field.IsPublic)
+                    ?.FieldType.FullName
+                    ?? throw new InvalidOperationException("Missing native render record type on VoxelMesh.");
                 MethodDefinition Need(string owner, string name, bool isStatic, string result, params string[] parameters) =>
                     Method(module, owner, name, isStatic, result, parameters) is { HasBody: true } found ? found
+                    : throw new InvalidOperationException("Missing modular rendering contract: " + owner + "." + name);
+                MethodDefinition NeedEither(string owner, string name, bool isStatic, string result, string[] primary, string[] alternate) =>
+                    (Method(module, owner, name, isStatic, result, primary)
+                     ?? Method(module, owner, name, isStatic, result, alternate)) is { HasBody: true } found ? found
                     : throw new InvalidOperationException("Missing modular rendering contract: " + owner + "." + name);
                 Instruction[] Body(MethodDefinition method) => method.Body.Instructions
                     .Where(instruction => instruction.OpCode.Code != Code.Nop).ToArray();
@@ -41,7 +49,9 @@ namespace Sevo.Framework.Runtime
 
                 var bind = Need(brick, "SetBrickData", true, v, render + "&", data, i, i, b);
                 Require(bind.IsPrivate, "Render binding visibility changed.");
-                var submit = Body(Need(brick, "SetRenderData", true, i, render, data, renderer, i, i, b));
+                var submit = Body(NeedEither(brick, "SetRenderData", true, i,
+                    new[] { render, data, renderer, i, i, b, b },
+                    new[] { render, data, renderer, i, i, b }));
                 Require(submit.Length > 7 && submit[0].OpCode.Code == Code.Ldarg_0
                     && Field(submit[1], Code.Ldfld, render, "clusterCount")
                     && submit[2].OpCode.Code is Code.Brtrue or Code.Brtrue_S
@@ -53,7 +63,13 @@ namespace Sevo.Framework.Runtime
                     && Unique(submit, brick, "SetBrickData") < Unique(submit, renderer, "AddElement"),
                     "Native render binding no longer precedes carrier allocation.");
 
-                var add = Body(Need(renderer, "AddElement", false, i, render));
+                var add = Body(NeedEither(renderer, "AddElement", false, i, new[] { render, b }, new[] { render }));
+                var culling = add
+                    .Select(instruction => instruction.Operand as MethodReference)
+                    .Where(called => called != null && called.Name == "AddElement" && called.DeclaringType.FullName != renderer)
+                    .Select(called => called!.DeclaringType.FullName)
+                    .Distinct().SingleOrDefault()
+                    ?? throw new InvalidOperationException("Missing native culling buffer AddElement dispatch on EvoRenderer.");
                 Require(!add.Any(instruction => instruction.OpCode.FlowControl is FlowControl.Branch or FlowControl.Cond_Branch)
                     && add.Any(instruction => Field(instruction, Code.Ldfld, render, "clusterCount"))
                     && Unique(add, renderer, "SetNewCounts") < Unique(add, culling, "AddElement"),
@@ -65,18 +81,20 @@ namespace Sevo.Framework.Runtime
                     && counts[pair.index-1].OpCode.Code == Code.Ldarg_2
                     && pair.index+1 < counts.Length && counts[pair.index+1].OpCode.Code == Code.Add),
                     "Zero-cluster records no longer contribute zero to native draw counts.");
-                var allocate = Body(Need(culling, "AddElement", false, i, render));
+                var allocate = Body(NeedEither(culling, "AddElement", false, i, new[] { render, b }, new[] { render }));
                 Require(!allocate.Any(instruction => instruction.OpCode.FlowControl is FlowControl.Branch or FlowControl.Cond_Branch)
                     && allocate.Any(instruction => instruction.Operand is MethodReference method && method.Name == "GetIdAndSetFast")
                     && allocate.Any(instruction => Call(instruction,culling,"SetDirty")),
                     "Culling carrier allocation changed.");
 
-                var register = Need(brick,"RegisterRenderData",false,v,data,renderer,i,ids+"&",b);
+                var register = NeedEither(brick,"RegisterRenderData",false,v,
+                    new[] { data, renderer, i, ids+"&", b, b },
+                    new[] { data, renderer, i, ids+"&", b });
                 var update = Need(brick,"UpdateRenderData",false,v,data,renderer,i,ids,"VoxelEngine.VoxelEntity",b,b);
                 Require(register.IsPublic && !register.HasGenericParameters && update.IsPublic,
                     "Native render redirect signatures changed.");
                 var generic = module.GetType(brick).Methods.SingleOrDefault(method => method.Name == "RegisterRenderData"
-                    && method.HasGenericParameters && method.Parameters.Count == 7 && method.HasBody)
+                    && method.HasGenericParameters && method.Parameters.Count is 7 or 8 && method.HasBody)
                     ?? throw new InvalidOperationException("Native generic render allocation is unavailable.");
                 var genericBody = Body(generic);
                 Require(Unique(genericBody,resources,"RegisterIndex") < Unique(genericBody,resources,"SetData")
