@@ -104,6 +104,18 @@ namespace Sevo.Framework.Runtime
                 }
                 finally { activeToken = 0; }
             }
+
+            if (ArticulatedHitchService.IsAvailable)
+            {
+                activeToken = ++nextToken;
+                remainingForces = ArticulatedHitchService.MaxActiveHitches * 2;
+                try { ArticulatedHitchService.StepAll(new GridPhysicsContext(activeToken, deltaTime)); }
+                catch (Exception exception)
+                {
+                    warn?.Invoke("Articulated hitch step failed: " + exception.Message);
+                }
+                finally { activeToken = 0; }
+            }
         }
 
         private sealed class Subscription

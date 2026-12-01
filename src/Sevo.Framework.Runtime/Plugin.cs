@@ -111,6 +111,8 @@ namespace Sevo.Framework.Runtime
                 CapabilityResult shipyardAssemblyEligibility;
                 CapabilityResult transferLinks;
                 CapabilityResult gridPhysics;
+                CapabilityResult passivePivots;
+                CapabilityResult articulatedHitches;
                 CapabilityResult sublightControl;
                 CapabilityResult preparedSublightControl;
                 CapabilityResult unpilotedSublightControl;
@@ -216,6 +218,8 @@ namespace Sevo.Framework.Runtime
                     shipyardAssemblyEligibility = ContractAudit.EvaluateShipyardAssemblyEligibility(metadata.MainModule);
                     transferLinks = ContractAudit.EvaluateTransferLinks(metadata.MainModule);
                     gridPhysics = ContractAudit.EvaluateGridPhysics(metadata.MainModule);
+                    passivePivots = ContractAudit.EvaluatePassivePivots(metadata.MainModule);
+                    articulatedHitches = ContractAudit.EvaluateArticulatedHitches(metadata.MainModule);
                     sublightControl = ContractAudit.EvaluateSublightControl(metadata.MainModule);
                     preparedSublightControl = ContractAudit.EvaluatePreparedSublightControl(metadata.MainModule);
                     unpilotedSublightControl = ContractAudit.EvaluateUnpilotedSublightControl(metadata.MainModule);
@@ -661,6 +665,17 @@ namespace Sevo.Framework.Runtime
                     GridForceService.IsPointMotionAvailable = true;
                     return gridPointMotion;
                 }, () => GridForceService.IsPointMotionAvailable = false);
+                passivePivots = InstallContentHook(passivePivots, "EnablePassivePivots", "PASSIVE_PIVOTS",
+                    () => InstallContentHookPatches(passivePivots,
+                        patches => PassivePivotService.Install(patches, message => Logger.LogWarning(message)),
+                        PassivePivotService.Disable));
+                if (articulatedHitches.Available && (!gridPhysics.Available || !gridPointMotion.Available))
+                    articulatedHitches = new CapabilityResult(articulatedHitches.Name, false, "Requires both grid physics and grid point motion hooks.");
+                articulatedHitches = InstallContentHook(articulatedHitches, "EnableArticulatedHitches", "ARTICULATED_HITCHES", () =>
+                {
+                    ArticulatedHitchService.Enable(message => Logger.LogWarning(message));
+                    return articulatedHitches;
+                }, ArticulatedHitchService.Disable);
                 if (sublightControl.Available && !gridPhysics.Available)
                     sublightControl = new CapabilityResult(sublightControl.Name, false, "Requires the grid physics hook.");
                 sublightControl = InstallContentHook(sublightControl, "EnableSublightControl", "SUBLIGHT_CONTROL", () =>
@@ -775,7 +790,7 @@ namespace Sevo.Framework.Runtime
                     stationMissions, stationServices, stationTraffic, generatedPoiLoot, surfaceSites };
                 if (!experimental && stationCapabilities.Any(capability => capability.Available))
                     status.Mode = "experimental-content-hooks";
-                if (!experimental && (wreckClaim.Available || cameraView.Available || vehicleControl.Available || waypointFlight.Available || logicOutputs.Available || navigationMarkers.Available || navigationTargets.Available || gridAttachments.Available || gridDestruction.Available || mechanismPaths.Available || gridPhysics.Available || transferLinks.Available || blockAssemblies.Available || shipyardAssemblyEligibility.Available || terrainEdits.Available || seatedPoseTargets.Available || dismountPoses.Available || gridRecovery.Available || worldSurfaceQuery.Available || contextActions.Available || inventoryViews.Available || items.Available || machineRecipes.Available || multiIoMachines.Available || gathering.Available || recipes.Available || researchUnlockGates.Available || fluids.Available
+                if (!experimental && (wreckClaim.Available || cameraView.Available || vehicleControl.Available || waypointFlight.Available || logicOutputs.Available || navigationMarkers.Available || navigationTargets.Available || gridAttachments.Available || gridDestruction.Available || mechanismPaths.Available || gridPhysics.Available || passivePivots.Available || articulatedHitches.Available || transferLinks.Available || blockAssemblies.Available || shipyardAssemblyEligibility.Available || terrainEdits.Available || seatedPoseTargets.Available || dismountPoses.Available || gridRecovery.Available || worldSurfaceQuery.Available || contextActions.Available || inventoryViews.Available || items.Available || machineRecipes.Available || multiIoMachines.Available || gathering.Available || recipes.Available || researchUnlockGates.Available || fluids.Available
                     || oreGeneration.Available || oreScanner.Available || oreDiscovery.Available || resourceFieldSurvey.Available || terrainMaterials.Available
                     || bodyEnvironment.Available || atmosphereSampling.Available || terrainTextureOverrides.Available || terrainMaterialRegistration.Available || celestialLayout.Available || galaxyCatalogPublication.Available || terrainPlacement.Available || planetTerrainGeneration.Available || asteroidTerrainGeneration.Available))
                     status.Mode = "experimental-content-hooks";
@@ -783,7 +798,7 @@ namespace Sevo.Framework.Runtime
                 status.Capabilities=capabilities.Values.Concat(new[]{functionalCapability,functionalVisualsCapability,gateCapability,attachmentCapability,
                     visualCapability,materialCapability,paintCapability,repeatCapability,defaultPaintCapability,modularCapability,
                     codexCapability, items, itemCodex, itemVisuals, tintedItemSurface, machineRecipes, multiIoMachines, gathering, recipes, researchUnlockGates, fluids, oreGeneration, oreScanner, oreDiscovery, resourceFieldSurvey, terrainDepositScanner, terrainDepositNativeHighlights, terrainMaterials,
-                    bodyEnvironment, atmosphereSampling, atmospherePositionSampling, atmosphereObservers, terrainTextureOverrides, terrainMaterialRegistration, celestialLayout, galaxyCatalogPreview, galaxyCatalogPublication, terrainPlacement, terrainRadialPlacement, terrainAuthoredSurfacePlacement, terrainMiningDrops, planetTerrainGeneration, asteroidTerrainGeneration, storageConnectors, flushStoragePlacement, selectablePassThrough, nativeBlockVariants, contextActions, inventoryViews, worldSurfaceQuery, terrainAnchors, terrainAnchorAttachments, gridRecovery, wreckClaim, stockWreckClaim, terrainEdits, asteroidTerrainEdits, seatedPoseTargets, dismountPoses, blockAssemblies, shipyardAssemblyEligibility, machineWorkRateModifiers, transferLinks, gridPhysics, gridPointMotion, sublightControl, preparedSublightControl, unpilotedSublightControl, cameraView, mechanismPaths, connectedRails, stockRailTools, gridAttachments, gridDestruction, navigationMarkers, persistentWaypoints, persistentWaypointMap, navigationTargets, logicOutputs, vehicleControl, waypointFlight, paintTools, keybinds, modalMenus, shipInteraction})
+                    bodyEnvironment, atmosphereSampling, atmospherePositionSampling, atmosphereObservers, terrainTextureOverrides, terrainMaterialRegistration, celestialLayout, galaxyCatalogPreview, galaxyCatalogPublication, terrainPlacement, terrainRadialPlacement, terrainAuthoredSurfacePlacement, terrainMiningDrops, planetTerrainGeneration, asteroidTerrainGeneration, storageConnectors, flushStoragePlacement, selectablePassThrough, nativeBlockVariants, contextActions, inventoryViews, worldSurfaceQuery, terrainAnchors, terrainAnchorAttachments, gridRecovery, wreckClaim, stockWreckClaim, terrainEdits, asteroidTerrainEdits, seatedPoseTargets, dismountPoses, blockAssemblies, shipyardAssemblyEligibility, machineWorkRateModifiers, transferLinks, gridPhysics, gridPointMotion, passivePivots, articulatedHitches, sublightControl, preparedSublightControl, unpilotedSublightControl, cameraView, mechanismPaths, connectedRails, stockRailTools, gridAttachments, gridDestruction, navigationMarkers, persistentWaypoints, persistentWaypointMap, navigationTargets, logicOutputs, vehicleControl, waypointFlight, paintTools, keybinds, modalMenus, shipInteraction})
                     .Concat(stationCapabilities)
                     .Select(result=>new StatusCapability{Name=result.Name,Available=result.Available,Reason=result.Reason}).ToArray();
                 Logger.LogInfo(functionalCapability.Name+": "+functionalCapability.Reason);

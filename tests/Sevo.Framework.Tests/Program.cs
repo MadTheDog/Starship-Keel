@@ -195,6 +195,7 @@ MachineAndMiningAuditTests.Run(game.MainModule, Check);
 NativeBlockVariantAuditTests.Run(game.MainModule, Check);
 GridRecoveryAuditTests.Run(game.MainModule, Check);
 TransferLinkAuditTests.Run(game.MainModule, Check);
+checks += PassiveJointsTests.Run(game.MainModule);
 checks += FunctionalBlockVisualsTests.Run(game.MainModule);
 checks += ResearchUnlockTests.Run(game.MainModule);
 checks += MultiIoMachineTests.Run(game.MainModule);
