@@ -37,6 +37,30 @@ namespace Sevo.Framework.Runtime
             UseAlphaAsEmissionMask=useAlphaAsEmissionMask;
         }
 
+        private VoxelVisualMaterial(VoxelVisualMaterial source,byte metallic,byte smoothness,Texture2D? map)
+        {
+            FallbackMaterialSlot=source.FallbackMaterialSlot;
+            Texture=source.Texture;
+            Color=source.Color;
+            Paintable=source.Paintable;
+            Emission=source.Emission;
+            UseAlphaAsEmissionMask=source.UseAlphaAsEmissionMask;
+            Metallic=metallic;
+            Smoothness=smoothness;
+            SurfaceMap=map;
+        }
+
+        /// <summary>Returns a copy with constant metallic and smoothness bytes in place of any surface map.</summary>
+        public VoxelVisualMaterial WithSurface(byte metallic,byte smoothness)
+            => new VoxelVisualMaterial(this,metallic,smoothness,null);
+
+        /// <summary>Returns a copy using a readable atlas-sized linear map. R is metallic, G is smoothness.</summary>
+        public VoxelVisualMaterial WithSurfaceMap(Texture2D map)
+            => new VoxelVisualMaterial(this,0,0,map!=null ? map : throw new ArgumentNullException(nameof(map)));
+
+        public byte Metallic { get; }
+        public byte Smoothness { get; }
+        public Texture2D? SurfaceMap { get; }
         public int FallbackMaterialSlot { get; }
         public bool Paintable { get; }
         public byte Emission { get; }

@@ -22,7 +22,7 @@ namespace Sevo.Framework.Runtime
         { Key=key; Revision=revision; Factory=factory; PrepareTemplate=prepareTemplate; Kind=kind; OwnedRepeat=ownedRepeat; }
     }
 
-    internal enum ContentKind { Ordinary, Functional, AttachmentReceiver, Attachment, ReceiverRepeat, StorageConnector, NativeBlockVariant, PreparedBlock }
+    internal enum ContentKind { Ordinary, Functional, AttachmentReceiver, Attachment, ReceiverRepeat, StorageConnector, NativeBlockVariant, PreparedBlock, BlockRepeat }
 
     public sealed class RegistrationCatalog
     {
@@ -54,7 +54,7 @@ namespace Sevo.Framework.Runtime
             lock(gate)
             {
                 sealedCatalog=true;
-                return Array.AsReadOnly(definitions.Values.Where(value=>value.Kind!=ContentKind.ReceiverRepeat)
+                return Array.AsReadOnly(definitions.Values.Where(value=>value.Kind is not (ContentKind.ReceiverRepeat or ContentKind.BlockRepeat))
                     .OrderBy(value=>value.Key,StringComparer.Ordinal).ToArray());
             }
         }
@@ -90,7 +90,7 @@ namespace Sevo.Framework.Runtime
             if(options==null) throw new ArgumentNullException(nameof(options));
             var category=options.CodexCategory==null ? null : RequireCodexCategory(options.CodexCategory);
             RegisterPrepared(ownerId,localName,revision,displayName,selectTemplate,behaviorFactory,null,ContentKind.Functional,
-                codexCategory:category,selectBlockVisual:options.SelectVisual,compoundCollider:options.Collider,gridOptions:options.Grid);
+                codexCategory:category,selectBlockVisual:options.SelectVisual,compoundCollider:options.Collider,gridOptions:options.Grid,blockRepeat:options.RepeatVisual);
         }
 
         /// <summary>
@@ -102,7 +102,7 @@ namespace Sevo.Framework.Runtime
         {
             var category=options?.CodexCategory==null ? null : RequireCodexCategory(options.CodexCategory);
             RegisterPrepared(ownerId,localName,revision,displayName,selectTemplate,null,null,ContentKind.PreparedBlock,
-                codexCategory:category,selectBlockVisual:options?.SelectVisual,compoundCollider:options?.Collider,gridOptions:options?.Grid);
+                codexCategory:category,selectBlockVisual:options?.SelectVisual,compoundCollider:options?.Collider,gridOptions:options?.Grid,blockRepeat:options?.RepeatVisual);
         }
 
         /// <summary>Declares a functional receiver using a stock side-slot layout and an explicit set of compatible content keys.</summary>
@@ -195,7 +195,7 @@ namespace Sevo.Framework.Runtime
             IReadOnlyCollection<string>? compatibleAttachmentKeys,ContentKind kind,Func<WeaponAttachmentVisual?>? selectVisual=null,
             string? repeatLocalName=null,Func<WeaponAttachmentVisual?>? selectRepeatVisual=null,bool modularSections=false,
             string? codexCategory=null,Func<BlockVisualDefinition?>? selectBlockVisual=null,
-            CompoundColliderDefinition? compoundCollider=null,BlockGridOptions? gridOptions=null)
+            CompoundColliderDefinition? compoundCollider=null,BlockGridOptions? gridOptions=null,BlockRepeatVisualOptions? blockRepeat=null)
         {
             if (string.IsNullOrWhiteSpace(displayName)) throw new ArgumentException("A display name is required.",nameof(displayName));
             if (selectTemplate==null) throw new ArgumentNullException(nameof(selectTemplate));
@@ -203,10 +203,11 @@ namespace Sevo.Framework.Runtime
                 throw new ArgumentNullException(nameof(behaviorFactory));
             var key=ownerId+":"+localName;
             FunctionalStockTemplate? template=null;
+            repeatLocalName ??= blockRepeat?.RepeatLocalName;
             var repeatKey=repeatLocalName==null ? null : ownerId+":"+repeatLocalName;
             var ownedRepeat=repeatKey==null ? null : new ContentDefinition(repeatKey,revision,
-                id=>(template ?? throw new InvalidOperationException("Native receiver was not prepared.")).CreateRepeat(id,displayName),
-                null,ContentKind.ReceiverRepeat);
+                id=>(template ?? throw new InvalidOperationException("Native host was not prepared.")).CreateRepeat(id,displayName),
+                null,blockRepeat==null ? ContentKind.ReceiverRepeat : ContentKind.BlockRepeat);
             Catalog.Register(ownerId,localName,revision,id=>
             {
                 var prepared=template ?? throw new InvalidOperationException("Native template was not prepared.");
@@ -219,7 +220,8 @@ namespace Sevo.Framework.Runtime
             },()=>
             {
                 if(!FunctionalStockTemplate.TryPrepare(selectTemplate(),kind,out template,out var reason,compoundCollider,gridOptions)) return reason;
-                if(ownedRepeat!=null && !template!.TryPrepareRepeat(ownedRepeat.Key,selectRepeatVisual!,modularSections,out reason)) return reason;
+                if(blockRepeat!=null && !template!.TryPrepareBlockRepeat(ownedRepeat!.Key,blockRepeat,out reason)) return reason;
+                if(blockRepeat==null && ownedRepeat!=null && !template!.TryPrepareRepeat(ownedRepeat.Key,selectRepeatVisual!,modularSections,out reason)) return reason;
                 if(selectVisual!=null && (!modularSections || template!.UsesModularSections)) template!.PrepareVisual(key,selectVisual);
                 if(selectBlockVisual!=null) template!.PrepareBlockVisual(key,selectBlockVisual);
                 return null;

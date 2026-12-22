@@ -12,7 +12,7 @@ using Sevo.Framework.Sdk;
 
 namespace Sevo.Framework.Runtime
 {
-    [BepInPlugin(Id,"Starship Keel","0.2.5")]
+    [BepInPlugin(Id,"Starship Keel","0.2.6")]
     public sealed class Plugin : BaseUnityPlugin
     {
         public const string Id="local.sevo.modplatform";
@@ -28,6 +28,7 @@ namespace Sevo.Framework.Runtime
         private Harmony? attachmentInteractionHarmony;
         private Harmony? attachmentVisualHarmony;
         private Harmony? receiverRepeatHarmony;
+        private Harmony? blockRepeatHarmony;
         private Harmony? modularReceiverHarmony;
         private readonly List<Action> contentHookStops = new List<Action>();
         private readonly AttachmentMaterialResources attachmentMaterials=new AttachmentMaterialResources();
@@ -72,7 +73,7 @@ namespace Sevo.Framework.Runtime
                 CapabilityResult visualCapability;
                 CapabilityResult materialCapability;
                 CapabilityResult paintCapability;
-                CapabilityResult repeatCapability;
+                CapabilityResult repeatCapability,blockRepeatCapability;
                 CapabilityResult defaultPaintCapability;
                 CapabilityResult modularCapability;
                 CapabilityResult codexCapability;
@@ -178,6 +179,7 @@ namespace Sevo.Framework.Runtime
                     paintCapability=materialCapability.Available ? ContractAudit.EvaluateAttachmentPaint(metadata.MainModule)
                         : new CapabilityResult("attachmentPaint",false,"Native attachment materials are unavailable.");
                     repeatCapability=ContractAudit.EvaluateReceiverRepeats(metadata.MainModule);
+                    blockRepeatCapability=ContractAudit.EvaluateBlockRepeats(metadata.MainModule);
                     defaultPaintCapability=ContractAudit.EvaluateAttachmentDefaultPaint(metadata.MainModule);
                     modularCapability=repeatCapability.Available && visualCapability.Available
                         ? ContractAudit.EvaluateModularReceiverRendering(metadata.MainModule)
@@ -796,7 +798,7 @@ namespace Sevo.Framework.Runtime
                     status.Mode = "experimental-content-hooks";
                 Logger.LogInfo("Assembly diagnostic MVID="+status.AssemblyMvid+"; no identity admission gate. Mode="+status.Mode);
                 status.Capabilities=capabilities.Values.Concat(new[]{functionalCapability,functionalVisualsCapability,gateCapability,attachmentCapability,
-                    visualCapability,materialCapability,paintCapability,repeatCapability,defaultPaintCapability,modularCapability,
+                    visualCapability,materialCapability,paintCapability,repeatCapability,blockRepeatCapability,defaultPaintCapability,modularCapability,
                     codexCapability, items, itemCodex, itemVisuals, tintedItemSurface, machineRecipes, multiIoMachines, gathering, recipes, researchUnlockGates, fluids, oreGeneration, oreScanner, oreDiscovery, resourceFieldSurvey, terrainDepositScanner, terrainDepositNativeHighlights, terrainMaterials,
                     bodyEnvironment, atmosphereSampling, atmospherePositionSampling, atmosphereObservers, terrainTextureOverrides, terrainMaterialRegistration, celestialLayout, galaxyCatalogPreview, galaxyCatalogPublication, terrainPlacement, terrainRadialPlacement, terrainAuthoredSurfacePlacement, terrainMiningDrops, planetTerrainGeneration, asteroidTerrainGeneration, storageConnectors, flushStoragePlacement, selectablePassThrough, nativeBlockVariants, contextActions, inventoryViews, worldSurfaceQuery, terrainAnchors, terrainAnchorAttachments, gridRecovery, wreckClaim, stockWreckClaim, terrainEdits, asteroidTerrainEdits, seatedPoseTargets, dismountPoses, blockAssemblies, shipyardAssemblyEligibility, machineWorkRateModifiers, transferLinks, gridPhysics, gridPointMotion, passivePivots, articulatedHitches, sublightControl, preparedSublightControl, unpilotedSublightControl, cameraView, mechanismPaths, connectedRails, stockRailTools, gridAttachments, gridDestruction, navigationMarkers, persistentWaypoints, persistentWaypointMap, navigationTargets, logicOutputs, vehicleControl, waypointFlight, paintTools, keybinds, modalMenus, shipInteraction})
                     .Concat(stationCapabilities)
@@ -807,6 +809,7 @@ namespace Sevo.Framework.Runtime
                 Logger.LogInfo(visualCapability.Name+": "+visualCapability.Reason);
                 Logger.LogInfo(materialCapability.Name+": "+materialCapability.Reason);
                 Logger.LogInfo(paintCapability.Name+": "+paintCapability.Reason);
+                Logger.LogInfo(blockRepeatCapability.Name+": "+blockRepeatCapability.Reason);
                 Logger.LogInfo(repeatCapability.Name+": "+repeatCapability.Reason);
                 Logger.LogInfo(defaultPaintCapability.Name+": "+defaultPaintCapability.Reason);
                 Logger.LogInfo(modularCapability.Name+": "+modularCapability.Reason);
@@ -1160,6 +1163,32 @@ namespace Sevo.Framework.Runtime
             }
         }
 
+        internal static bool TryEnableBlockRepeats(out string reason)
+        {
+            reason="The managed block session is unavailable.";
+            if(instance is not { } plugin) return false;
+            var report=plugin.status.Capabilities.Single(value=>value.Name=="blockRepeats");
+            reason=report.Reason;
+            if(!report.Available) return false;
+            if(plugin.blockRepeatHarmony!=null) return true;
+            var hook=new Harmony(Id+".blockrepeats");
+            try
+            {
+                plugin.EnsureReceiverRepeatHook();
+                BlockRepeatRendering.Install(hook);
+                plugin.blockRepeatHarmony=hook;
+                return true;
+            }
+            catch(Exception exception)
+            {
+                report.Available=false;
+                reason=report.Reason="Native block repeat hooks unavailable: "+exception.Message;
+                try { hook.UnpatchSelf(); }
+                catch(Exception cleanup) { plugin.Logger.LogWarning("Block repeat hook cleanup failed: "+cleanup.Message); }
+                return false;
+            }
+        }
+
         private void EnsureReceiverRepeatHook()
         {
             if(receiverRepeatHarmony!=null) return;
@@ -1394,6 +1423,7 @@ namespace Sevo.Framework.Runtime
             WeaponAttachmentAvailability.Enabled=false;
             attachmentVisualHarmony?.UnpatchSelf();
             modularReceiverHarmony?.UnpatchSelf();
+            blockRepeatHarmony?.UnpatchSelf();
             receiverRepeatHarmony?.UnpatchSelf();
             attachmentInteractionHarmony?.UnpatchSelf();
             attachmentHarmony?.UnpatchSelf();

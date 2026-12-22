@@ -88,7 +88,7 @@ return new WeaponAttachmentVisual(modMesh, materialSlotPerTriangle, materials)
 
 The solo paint probe exercised the native builder paint action on a placed attachment, checked the packed GPU color and mixed palette, and confirmed the color through native MessagePack serialization and in-memory grid reconstruction. The probe submitted the same action as the stock tool after its hit checks.
 
-Keel can append up to 32 materials per visual and 64 per session, subject to GPU texture-array limits. It prepares accepted palettes in content-key order and keeps the expanded diffuse and specular atlases for the game process. The first custom palette incurs a copy of the stock slices in both atlases.
+Keel 0.2.6 accepts up to 32 declared materials per visual and [shares up to 256 unique used surfaces per session](KEEL-FUNCTIONAL.md#block-visuals-in-keel-026), subject to GPU texture-array limits. It prepares accepted palettes in content-key order and keeps the expanded diffuse and specular atlases for the game process. The first custom palette incurs a copy of the stock slices in both atlases.
 
 Use a disposable profile with `EnableFunctionalBlocks` enabled. The automated solo lab exercised the native preview predicate and builder on a rotated, stretched receiver with three slots. It verified repeat ring lookup, distinct keys sharing one template, rejection of incompatible and occupied placements, in-memory save reconstruction, detachment, and receiver removal. Interactive build-tool input, child-grid placement, attachment symmetry, multiplayer, blueprints, and saves across process restarts require separate validation.
 

@@ -11,7 +11,7 @@ using VoxelEngine;
 
 namespace Sevo.Framework.Runtime
 {
-    internal enum StockRepeatUse { None, Receiver, Segment }
+    internal enum StockRepeatUse { None, Receiver, Segment, BlockHost, BlockSection }
 
     internal static class StockTemplateResources
     {
@@ -220,7 +220,8 @@ namespace Sevo.Framework.Runtime
                 || !string.Equals(brick.nameMesh, template.nameMesh, StringComparison.Ordinal)
                 || (!allowCustomGeometry && brick.SubShapes != null) || brick.IsDecal || brick.IsCollisionOff != SelectablePassThrough.IsOwned(brick)
                 || brick.colliderShape != (FunctionalStockTemplate.ColliderFor(brick)?.RootShape(template.colliderShape) ?? template.colliderShape)
-                || brick.isRepeatBrick!=template.isRepeatBrick || brick.hasRepeatBrick!=template.hasRepeatBrick || brick.childrenBrickID != 0
+                || brick.isRepeatBrick!=(template.isRepeatBrick || repeatUse==StockRepeatUse.BlockSection)
+                || brick.hasRepeatBrick!=(template.hasRepeatBrick || repeatUse==StockRepeatUse.BlockHost) || brick.childrenBrickID != 0
                 || (!allowCustomGeometry && (!brick.boundsOverride.Equals(template.boundsOverride) || !brick.boundsCulling.Equals(template.boundsCulling)))
                 || (!allowCustomGeometry && (brick.isDynamicGridSize != template.isDynamicGridSize || brick.gridLevel != template.gridLevel
                     || brick.minGridSize != template.minGridSize))
@@ -230,6 +231,7 @@ namespace Sevo.Framework.Runtime
                 || brick.isConveyorBelt != template.isConveyorBelt)
                 return null;
 
+            if(repeatUse==StockRepeatUse.BlockHost && !FunctionalStockTemplate.MatchesBlockRepeat(brick,ownedRepeat)) return null;
             if(repeatUse==StockRepeatUse.Receiver && !MatchesRepeat(brick,template,ownedRepeat)) return null;
 
             if (legacyHull)

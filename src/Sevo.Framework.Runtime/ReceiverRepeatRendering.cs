@@ -63,7 +63,7 @@ namespace Sevo.Framework.Runtime
         }
 
         private static Brick SelectRepeatDefinition(Brick host, BrickInstanceData repeat) =>
-            FunctionalStockTemplate.ShouldUseReceiverRepeatRenderDefinition(host, repeat.brickId)
+            FunctionalStockTemplate.ShouldUseRepeatRenderDefinition(host, repeat.brickId)
             && repeat.Brick is { isRepeatBrick: true } definition ? definition : host;
     }
 }

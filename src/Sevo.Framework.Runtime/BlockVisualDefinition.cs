@@ -17,7 +17,7 @@ namespace Sevo.Framework.Runtime
         {
             Mesh = mesh != null ? mesh : throw new ArgumentNullException(nameof(mesh));
             if (triangleMaterialSlots == null) throw new ArgumentNullException(nameof(triangleMaterialSlots));
-            TriangleMaterialSlots = Array.AsReadOnly(triangleMaterialSlots.Take(AttachmentVisualResources.MaxTriangles + 1).ToArray());
+            TriangleMaterialSlots = Array.AsReadOnly(triangleMaterialSlots.Take(AttachmentVisualResources.MaxBlockTriangles + 1).ToArray());
             RenderEnvelope = ValidateOptionalBounds(renderEnvelope, nameof(renderEnvelope));
         }
 
@@ -49,15 +49,7 @@ namespace Sevo.Framework.Runtime
         public Color32? DefaultPaint { get; }
         public Color32? PreviewPaint { get; }
 
-        internal WeaponAttachmentVisual ToAttachmentVisual()
-        {
-            var visual = Materials != null
-                ? new WeaponAttachmentVisual(Mesh, TriangleMaterialSlots, Materials)
-                : new WeaponAttachmentVisual(Mesh, TriangleMaterialSlots);
-            return DefaultPaint != null || PreviewPaint != null
-                ? visual.WithPaint(DefaultPaint, PreviewPaint)
-                : visual;
-        }
+        internal WeaponAttachmentVisual ToAttachmentVisual() => new WeaponAttachmentVisual(this);
 
         internal static Bounds? ValidateOptionalBounds(Bounds? bounds, string paramName)
         {
@@ -273,6 +265,27 @@ namespace Sevo.Framework.Runtime
         public BlockResizeOptions? Resize { get; }
     }
 
+    /// <summary>One fixed host and a hidden, fixed-size visual at each selected resize step.</summary>
+    public sealed class BlockRepeatVisualOptions
+    {
+        public BlockRepeatVisualOptions(string repeatLocalName, Func<BlockVisualDefinition?> selectRepeatVisual,
+            int repeatStart = 1, int repeatEndOffset = 0)
+        {
+            if (string.IsNullOrWhiteSpace(repeatLocalName)) throw new ArgumentException("A permanent section key is required.", nameof(repeatLocalName));
+            if (repeatStart is < 1 or > 15) throw new ArgumentOutOfRangeException(nameof(repeatStart));
+            if (repeatEndOffset is < -14 or > 0) throw new ArgumentOutOfRangeException(nameof(repeatEndOffset));
+            RepeatLocalName = repeatLocalName;
+            SelectRepeatVisual = selectRepeatVisual ?? throw new ArgumentNullException(nameof(selectRepeatVisual));
+            RepeatStart = repeatStart;
+            RepeatEndOffset = repeatEndOffset;
+        }
+
+        public string RepeatLocalName { get; }
+        public Func<BlockVisualDefinition?> SelectRepeatVisual { get; }
+        public int RepeatStart { get; }
+        public int RepeatEndOffset { get; }
+    }
+
     /// <summary>Optional visual, compound collider, grid/resize, and Codex category settings for managed blocks.</summary>
     public sealed class FunctionalBlockOptions
     {
@@ -280,5 +293,6 @@ namespace Sevo.Framework.Runtime
         public Func<BlockVisualDefinition?>? SelectVisual { get; set; }
         public CompoundColliderDefinition? Collider { get; set; }
         public BlockGridOptions? Grid { get; set; }
+        public BlockRepeatVisualOptions? RepeatVisual { get; set; }
     }
 }

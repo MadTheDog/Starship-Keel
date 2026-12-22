@@ -28,14 +28,21 @@ namespace Sevo.Framework.Runtime
         private FunctionalStockTemplate? repeatTemplate;
         private Brick? ownedRepeat;
         private Bounds? modularBay;
+        private BlockRepeatVisualOptions? blockRepeat;
+        private int repeatAxis;
+        internal static int BlockAxis(Brick? brick) =>
+            brick!=null && Bindings.TryGetValue(brick,out var template) && template.blockRepeat!=null
+                ? template.repeatAxis : -1;
         internal bool UsesModularSections => modularBay.HasValue;
         private bool HasBlockEnvelope => visual?.RenderEnvelope.HasValue == true && !visual.ShiftToEnvelopeCenter;
-        private bool UsesCustomGeometry => compoundCollider != null || gridOptions != null || HasBlockEnvelope;
+        private bool UsesCustomGeometry => kind==ContentKind.BlockRepeat || compoundCollider != null || gridOptions != null || HasBlockEnvelope;
         private Bounds RootBounds => compoundCollider?.ColliderBounds ?? (HasBlockEnvelope ? source.VoxelCollider.bounds : source.boundsOverride);
         private StockRepeatUse RepeatUse => kind switch
         {
             ContentKind.AttachmentReceiver => StockRepeatUse.Receiver,
             ContentKind.ReceiverRepeat => StockRepeatUse.Segment,
+            ContentKind.BlockRepeat => StockRepeatUse.BlockSection,
+            _ when blockRepeat!=null => StockRepeatUse.BlockHost,
             _ => StockRepeatUse.None
         };
 
@@ -128,6 +135,42 @@ namespace Sevo.Framework.Runtime
                 return false;
             }
             template=new FunctionalStockTemplate(source,mode,args,kind,compoundCollider,gridOptions);
+            return true;
+        }
+
+        internal bool TryPrepareBlockRepeat(string key,BlockRepeatVisualOptions options,out string reason)
+        {
+            var max=resizeMode.maxScale;
+            repeatAxis=BlockRepeatRendering.Axis(max.x,max.y,max.z);
+            if(!resizeMode.canResize || repeatAxis<0 || resizeMode.linkMode!=ResizeMode.LinkMode.free
+                || options.RepeatStart-options.RepeatEndOffset>Math.Max(max.x,Math.Max(max.y,max.z))
+                || source.CollisionScaleFactor!=1f || resizeMode.unitStud<=0
+                || Mathf.Abs(resizeMode.unitStud/32f-resizeMode.unit)>0.00001f)
+            {
+                reason="Block sections require one free resize axis (1..15), a reachable first section, full collision scale and a whole-stud step.";
+                return false;
+            }
+            if(gridOptions?.IsDynamicGridSize ?? source.isDynamicGridSize)
+            {
+                int min=gridOptions?.MinGridSize ?? source.minGridSize;
+                int upper=gridOptions?.MaxGridSize ?? source.maxGridSize;
+                if(upper>byte.MaxValue || !BlockRepeatRendering.GridAligned(resizeMode.unitStud,min))
+                {
+                    reason="The repeat step must occupy whole studs at every declared grid level.";
+                    return false;
+                }
+            }
+            if(!Plugin.TryEnableBlockRepeats(out reason)) return false;
+            var section=new FunctionalStockTemplate(source,new ResizeMode(resizeMode.unit), (object[])recipe.Clone(),
+                ContentKind.BlockRepeat,gridOptions:gridOptions);
+            section.visual=Plugin.PrepareBlockVisual(key,source,options.SelectRepeatVisual,compoundCollider?.ColliderBounds);
+            if(section.visual==null)
+            {
+                reason="The block repeat requires a valid section visual.";
+                return false;
+            }
+            blockRepeat=options;
+            repeatTemplate=section;
             return true;
         }
 
@@ -284,6 +327,12 @@ namespace Sevo.Framework.Runtime
             brick.defaultPaint=source.defaultPaint;
             brick.PreviewPaint=source.PreviewPaint;
             if(kind==ContentKind.AttachmentReceiver) CopyReceiverRepeat(brick);
+            if(blockRepeat!=null)
+            {
+                brick.repeatBrickId=checked((ushort)(ownedRepeat ?? throw new InvalidOperationException("Missing owned section.")).brickID);
+                brick.repeatBrickStart=blockRepeat.RepeatStart;
+                brick.repeatBrickEndOffset=blockRepeat.RepeatEndOffset;
+            }
             Bindings.Add(brick,this);
             return brick;
         }
@@ -342,8 +391,17 @@ namespace Sevo.Framework.Runtime
         internal void PrepareBlockVisual(string key,Func<BlockVisualDefinition?> selectVisual)
             => visual=Plugin.PrepareBlockVisual(key,source,selectVisual,compoundCollider?.ColliderBounds);
 
+        internal static bool MatchesBlockRepeat(Brick brick,Brick? section) =>
+            Bindings.TryGetValue(brick,out var template) && template.blockRepeat is { } options
+            && section is { isRepeatBrick:true, hasRepeatBrick:false } && ReferenceEquals(section,template.ownedRepeat)
+            && brick.repeatBrickId==section.brickID && ReferenceEquals(Brick.BRICK_INDEX[section.brickID],section)
+            && brick.repeatEvenBrickId==0 && brick.repeatOddBrickId==0
+            && brick.repeatBrickStart==options.RepeatStart && brick.repeatBrickEndOffset==options.RepeatEndOffset;
+
         internal static void VerifyRepeatBinding(Brick brick)
         {
+            if(Bindings.TryGetValue(brick,out var block) && block.blockRepeat!=null && !MatchesBlockRepeat(brick,block.ownedRepeat))
+                throw new InvalidOperationException("The managed block repeat binding changed: "+brick.brickID);
             if(Bindings.TryGetValue(brick,out var template) && template.kind==ContentKind.AttachmentReceiver
                 && (!ReferenceEquals(StockTemplateResources.GetStockRepeat(template.source),template.stockRepeat)
                     || !StockTemplateResources.MatchesRepeat(brick,template.source,template.ownedRepeat)))
@@ -353,9 +411,10 @@ namespace Sevo.Framework.Runtime
         internal static bool IsReceiverRepeat(Brick host,int repeatId) =>
             Bindings.TryGetValue(host,out var template) && MatchesReceiverRepeat(host,repeatId,template);
 
-        internal static bool ShouldUseReceiverRepeatRenderDefinition(Brick host,int repeatId) =>
-            Bindings.TryGetValue(host,out var template) && (template.visual!=null || template.ownedRepeat!=null)
-            && MatchesReceiverRepeat(host,repeatId,template);
+        internal static bool ShouldUseRepeatRenderDefinition(Brick host,int repeatId) =>
+            Bindings.TryGetValue(host,out var template) && (template.blockRepeat!=null
+                ? repeatId==host.repeatBrickId && MatchesBlockRepeat(host,template.ownedRepeat)
+                : (template.visual!=null || template.ownedRepeat!=null) && MatchesReceiverRepeat(host,repeatId,template));
 
         internal static bool TryGetModularReceiver(Brick host,out Brick repeat,out Bounds bay)
         {

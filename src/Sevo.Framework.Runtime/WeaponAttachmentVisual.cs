@@ -23,11 +23,25 @@ namespace Sevo.Framework.Runtime
             Materials=Array.AsReadOnly(materials.Take(AttachmentMaterialResources.MaxPaletteSize+1).ToArray());
         }
 
+        // Preserve the block budget through both baked and custom palette preparation.
+        internal WeaponAttachmentVisual(BlockVisualDefinition source)
+        {
+            IsBlock = true;
+            Mesh = source.Mesh;
+            TriangleMaterialSlots = source.TriangleMaterialSlots;
+            Materials = source.Materials;
+            DefaultPaint = source.DefaultPaint;
+            PreviewPaint = source.PreviewPaint;
+        }
+
+        internal bool IsBlock { get; }
+
         private WeaponAttachmentVisual(WeaponAttachmentVisual source, Color32? defaultPaint, Color32? previewPaint)
         {
             Mesh = source.Mesh;
             TriangleMaterialSlots = source.TriangleMaterialSlots;
             Materials = source.Materials;
+            IsBlock = source.IsBlock;
             DefaultPaint = defaultPaint;
             PreviewPaint = previewPaint;
         }

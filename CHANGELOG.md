@@ -1,5 +1,12 @@
 # Starship Keel changelog
 
+## 0.2.6
+
+- Share custom voxel rows and paired atlas layers across visuals. Only triangle-referenced slots consume the session budget of up to 256 extra layers per atlas.
+- Add optional metallic and smoothness bytes or a readable RG surface map. Existing constructors retain zero for both channels.
+- Raise ordinary and functional block meshes and their repeat sections to 16,384 input vertices and 8,192 triangles per visual. Weapon visuals keep their original limits.
+- Add fixed-size repeat sections for single-axis managed blocks. The host owns the stretched collider and a separate hidden key identifies the section. See the [functional guide](docs/KEEL-FUNCTIONAL.md) for placement, preview and compatibility limits.
+
 ## 0.2.5
 
 - Skip idle atmosphere polling once registration closes with no observers. Scan lifecycle calls without allocating an object per instruction.

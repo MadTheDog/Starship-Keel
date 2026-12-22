@@ -34,15 +34,22 @@ namespace Sevo.Framework.Runtime
     {
         private const int MaxVertices = 4096;
         internal const int MaxTriangles = 2048;
+        internal const int MaxBlockVertices = 16384;
+        internal const int MaxBlockTriangles = 8192;
+
+        internal static bool WithinBudget(bool block,int vertices,uint indices) =>
+            vertices >= 3 && vertices <= (block ? MaxBlockVertices : MaxVertices)
+            && indices >= 3 && indices % 3 == 0 && indices <= (block ? MaxBlockTriangles : MaxTriangles) * 3;
+
         private const float UvInset = 0.0001f;
         [ThreadStatic] private static Binding? active;
         private static FieldInfo? colliderMesh;
 
-        internal static Mesh Prepare(WeaponAttachmentVisual visual,Brick template,string key,bool useCustomPalette=false,Bounds? renderEnvelope=null,bool shiftToEnvelopeCenter=true)
+        internal static Mesh Prepare(WeaponAttachmentVisual visual,Brick template,string key,int[]? customSlots=null,Bounds? renderEnvelope=null,bool shiftToEnvelopeCenter=true)
         {
             var mesh = visual.Mesh;
-            if (mesh == null || !mesh.isReadable || mesh.vertexCount is < 3 or > MaxVertices || mesh.subMeshCount != 1
-                || mesh.GetTopology(0) != MeshTopology.Triangles || mesh.GetIndexCount(0) is < 3 or > MaxTriangles * 3)
+            if (mesh == null || !mesh.isReadable || mesh.subMeshCount != 1
+                || mesh.GetTopology(0) != MeshTopology.Triangles || !WithinBudget(visual.IsBlock,mesh.vertexCount,mesh.GetIndexCount(0)))
                 throw new InvalidOperationException("Expected a readable triangle mesh with one submesh within the vertex and triangle limits.");
 
             var positions = mesh.vertices;
@@ -117,7 +124,7 @@ namespace Sevo.Framework.Runtime
             {
                 int index = indices[corner];
                 int slot = slots[corner/3];
-                if (fallbackSlots!=null && !useCustomPalette) slot = fallbackSlots[slot];
+                if (fallbackSlots!=null) slot = (customSlots ?? fallbackSlots)[slot];
                 if (!verticesBySlot.TryGetValue((index,slot),out int encoded))
                 {
                     encoded = vertices.Count;

@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using Unity.Collections;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
@@ -14,7 +16,42 @@ namespace Sevo.Framework.Runtime
     internal sealed class AttachmentMaterialResources
     {
         internal const int MaxPaletteSize=32;
-        private const int MaxExtraLayers=64;
+        internal const int MaxExtraLayers=256;
+        internal static int Capacity(int limit,int diffuse,int specular)
+            => Math.Max(0,Math.Min(MaxExtraLayers,limit-Math.Max(diffuse,specular)));
+
+        // Normalize assigned IDs before comparison. The remaining audited value-type fields
+        // include all inherited resize thresholds, translation, blend and deformation settings.
+        internal readonly struct SurfaceKey : IEquatable<SurfaceKey>
+        {
+            private readonly VoxelMaterial row;
+            private readonly string albedo, surface;
+            private readonly byte emission;
+            private readonly bool mask;
+
+            internal SurfaceKey(VoxelMaterial row,VoxelVisualMaterial material,Color32[]? pixels,Color32[]? map)
+            {
+                this.row=row;
+                emission=material.Emission;
+                mask=material.UseAlphaAsEmissionMask;
+                var color=material.Color;
+                albedo=pixels==null ? $"{color.r:X2}{color.g:X2}{color.b:X2}" : Digest(pixels);
+                if(map!=null)
+                    for(int i=0;i<map.Length;i++) map[i].b=map[i].a=0; // Private mip copy. Only RG contributes.
+                surface=map==null ? $"{material.Metallic:X2}{material.Smoothness:X2}" : Digest(map);
+            }
+
+            private static string Digest(Color32[] pixels)
+            {
+                using var sha=SHA256.Create();
+                return Convert.ToBase64String(sha.ComputeHash(MemoryMarshal.AsBytes(pixels.AsSpan()).ToArray()));
+            }
+
+            public bool Equals(SurfaceKey other) => emission==other.emission && mask==other.mask
+                && albedo==other.albedo && surface==other.surface && row.Equals(other.row);
+            public override bool Equals(object? obj) => obj is SurfaceKey other && Equals(other);
+            public override int GetHashCode() => HashCode.Combine(row,albedo,surface,emission,mask);
+        }
         private const string DiffuseName="MAIN_TEX", SpecularName="SPECULAR_TEX";
         private readonly List<PendingPalette> pending=new List<PendingPalette>();
         private MaterialBindingSnapshot<VoxelMaterial>? binding;
@@ -58,14 +95,15 @@ namespace Sevo.Framework.Runtime
                     || stockDiffuse.mipmapCount!=stockSpecular.mipmapCount)
                     throw new InvalidOperationException("The live native material table or readable BC3 atlas contract is unavailable.");
 
-                int available=Math.Min(MaxExtraLayers,SystemInfo.maxTextureArraySlices-Math.Max(stockDiffuse.depth,stockSpecular.depth));
+                int available=Capacity(SystemInfo.maxTextureArraySlices,stockDiffuse.depth,stockSpecular.depth);
+                var layers=new Dictionary<SurfaceKey,VoxelMaterial>();
                 foreach(var palette in pending)
-                    PreparePalette(palette,stockDiffuse,stockSpecular,stockRows.Length,available,textures,prepared,allowPaint,warn);
+                    PreparePalette(palette,stockDiffuse,stockSpecular,stockRows.Length,available,layers,textures,prepared,allowPaint,warn);
                 if(prepared.Count==0) return null;
 
                 var rows=new VoxelMaterial[stockRows.Length+textures.Count];
                 Array.Copy(stockRows,rows,stockRows.Length);
-                foreach(var palette in prepared) Array.Copy(palette.rows,0,rows,palette.rows[0].Id,palette.rows.Length);
+                foreach(var row in layers.Values) rows[row.Id]=row;
                 diffuse=Expand(stockDiffuse,textures.ConvertAll(pair=>pair.diffuse));
                 specular=Expand(stockSpecular,textures.ConvertAll(pair=>pair.specular));
                 // The global shader binding alone does not keep a runtime texture alive during world loading.
@@ -76,7 +114,7 @@ namespace Sevo.Framework.Runtime
                     || stockDiffuse!=Shader.GetGlobalTexture(DiffuseName) || stockSpecular!=Shader.GetGlobalTexture(SpecularName))
                     throw new InvalidOperationException("Native material resources changed while Keel was preparing the palette.");
 
-                var ownedRows=prepared.SelectMany(palette=>palette.rows).ToDictionary(row=>row.Id);
+                var ownedRows=layers.Values.ToDictionary(row=>row.Id);
                 var snapshot=new MaterialBindingSnapshot<VoxelMaterial>(ownedRows,
                     CaptureSlices(diffuse,ownedRows.Values.Select(row=>row.TextureID)),
                     CaptureSlices(specular,ownedRows.Values.Select(row=>row.specularID)));
@@ -157,29 +195,45 @@ namespace Sevo.Framework.Runtime
             => (uint)slice<(uint)atlas.depth ? atlas.GetPixelData<byte>(mip,slice).ToArray() : Array.Empty<byte>();
 
         private static void PreparePalette(PendingPalette palette,Texture2DArray diffuse,Texture2DArray specular,int stockCount,int available,
-            List<(Texture2D diffuse,Texture2D specular)> textures,
+            Dictionary<SurfaceKey,VoxelMaterial> layers,List<(Texture2D diffuse,Texture2D specular)> textures,
             List<(PendingPalette source,Mesh mesh,VoxelMaterial[] rows)> prepared,bool allowPaint,Action<string> warn)
         {
             int start=textures.Count;
+            var added=new List<SurfaceKey>();
             Mesh? mesh=null;
             try
             {
                 var materials=palette.Input.Materials!;
-                if(materials.Count>available-start)
-                    throw new InvalidOperationException("The session's custom texture slice limit is exhausted.");
+                foreach(var source in materials)
+                {
+                    ValidateTexture(source.Texture,diffuse,"albedo");
+                    ValidateTexture(source.SurfaceMap,specular,"surface");
+                }
                 if(!allowPaint && materials.Any(material=>material.Paintable))
                     warn("Using fixed colors for "+palette.Key+": the native attachment paint contract is unavailable.");
-                var rows=new VoxelMaterial[materials.Count];
-                for(int index=0;index<rows.Length;index++)
+
+                VoxelMaterial Resolve(int index)
                 {
                     var source=materials[index];
-                    int layer=start+index;
                     bool paintable=allowPaint && source.Paintable;
-                    textures.Add(Encode(source,diffuse,paintable));
-                    rows[index]=CreateRow(palette.Template.VoxelMaterials[source.FallbackMaterialSlot],source,paintable,
-                        stockCount+layer,diffuse.depth+layer,specular.depth+layer);
+                    var row=CreateRow(palette.Template.VoxelMaterials[source.FallbackMaterialSlot],source,paintable);
+                    var pixels=source.Texture?.GetPixels32(0);
+                    var map=source.SurfaceMap?.GetPixels32(0);
+                    var key=new SurfaceKey(row,source,pixels,map);
+                    if(layers.TryGetValue(key,out var shared)) return shared;
+                    int layer=textures.Count;
+                    if(layer>=available) throw new InvalidOperationException("The session's custom texture slice limit is exhausted.");
+                    textures.Add(Encode(source,diffuse,paintable,pixels,map));
+                    row.Id=stockCount+layer;
+                    row.TextureID=diffuse.depth+layer;
+                    row.specularID=specular.depth+layer;
+                    layers.Add(key,row);
+                    added.Add(key);
+                    return row;
                 }
-                mesh=AttachmentVisualResources.Prepare(palette.Input,palette.Template,palette.Key,useCustomPalette:true,
+
+                var rows=Compact(materials.Count,palette.Input.TriangleMaterialSlots,Resolve,out var slots);
+                mesh=AttachmentVisualResources.Prepare(palette.Input,palette.Template,palette.Key,customSlots:slots,
                     renderEnvelope:palette.Fallback.RenderEnvelope,shiftToEnvelopeCenter:palette.Fallback.ShiftToEnvelopeCenter);
                 prepared.Add((palette,mesh,rows));
             }
@@ -191,16 +245,37 @@ namespace Sevo.Framework.Runtime
                     Object.Destroy(textures[index].diffuse);
                     Object.Destroy(textures[index].specular);
                 }
+                foreach(var key in added) layers.Remove(key);
                 textures.RemoveRange(start,textures.Count-start);
                 warn("Using baked material fallbacks for "+palette.Key+": "+exception.Message);
             }
         }
 
-        private static VoxelMaterial CreateRow(VoxelMaterial row,VoxelVisualMaterial source,bool paintable,int id,int diffuse,int specular)
+        internal static VoxelMaterial[] Compact(int count,IReadOnlyList<int> triangles,Func<int,VoxelMaterial> resolve,out int[] slots)
         {
-            row.Id=id;
-            row.TextureID=diffuse;
-            row.specularID=specular;
+            slots=new int[count];
+            Array.Fill(slots,-1);
+            var rows=new List<VoxelMaterial>();
+            var local=new Dictionary<int,int>();
+            foreach(int index in triangles)
+            {
+                if((uint)index>=count) throw new InvalidOperationException("Triangle material slot is out of range.");
+                if(slots[index]>=0) continue;
+                var row=resolve(index);
+                if(!local.TryGetValue(row.Id,out int slot))
+                {
+                    slot=rows.Count;
+                    rows.Add(row);
+                    local.Add(row.Id,slot);
+                }
+                slots[index]=slot;
+            }
+            return rows.ToArray();
+        }
+
+        internal static VoxelMaterial CreateRow(VoxelMaterial row,VoxelVisualMaterial source,bool paintable)
+        {
+            row.Id=row.TextureID=row.specularID=0;
             row.normalID=-1;
             row.BorderId=-1;
             row.borderNormalID=-1;
@@ -219,27 +294,35 @@ namespace Sevo.Framework.Runtime
             return row;
         }
 
-        private static (Texture2D diffuse,Texture2D specular) Encode(VoxelVisualMaterial material,Texture2DArray atlas,bool paintable)
+        private static void ValidateTexture(Texture2D? source,Texture2DArray atlas,string name)
         {
-            int width=atlas.width, height=atlas.height;
-            Color32[] albedo;
-            if(material.Texture is { } source)
+            if(source is { } && (source==null || !source.isReadable || source.width!=atlas.width || source.height!=atlas.height))
+                throw new InvalidOperationException($"Expected a readable {atlas.width}x{atlas.height} {name} texture.");
+        }
+
+        internal static byte EmissionByte(byte emission,bool mask,byte alpha) =>
+            (byte)((emission*(mask ? alpha : 255)+127)/255);
+
+        // Custom/Voxel D3D11: R blends dielectric F0 toward albedo, 1-G drives reflection
+        // roughness, B gates native paint and A weights the selected glowDiffuse mode.
+        internal static Color32 Pack(VoxelVisualMaterial material,bool paintable,byte alpha,Color32? map)
+        {
+            return new Color32(map?.r ?? material.Metallic,map?.g ?? material.Smoothness,
+                paintable ? (byte)255 : (byte)0,EmissionByte(material.Emission,material.UseAlphaAsEmissionMask,alpha));
+        }
+
+        private static (Texture2D diffuse,Texture2D specular) Encode(VoxelVisualMaterial material,Texture2DArray atlas,
+            bool paintable,Color32[]? albedo,Color32[]? map)
+        {
+            if(albedo==null)
             {
-                if(source==null || !source.isReadable || source.width!=width || source.height!=height)
-                    throw new InvalidOperationException($"Expected a readable {width}x{height} albedo texture.");
-                albedo=source.GetPixels32(0);
-            }
-            else
-            {
-                albedo=new Color32[width*height];
+                albedo=new Color32[atlas.width*atlas.height];
                 Array.Fill(albedo,material.Color);
             }
             var packed=new Color32[albedo.Length];
-            byte paintMask=paintable ? (byte)255 : (byte)0;
             for(int index=0;index<albedo.Length;index++)
             {
-                byte mask=material.UseAlphaAsEmissionMask ? albedo[index].a : (byte)255;
-                packed[index]=new Color32(0,0,paintMask,(byte)((material.Emission*mask+127)/255));
+                packed[index]=Pack(material,paintable,albedo[index].a,map?[index]);
                 albedo[index].a=255;
             }
             var diffuse=Compress(albedo,atlas);
