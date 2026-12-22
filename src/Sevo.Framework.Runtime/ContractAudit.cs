@@ -32,9 +32,15 @@ namespace Sevo.Framework.Runtime
         private static int UniqueCall(MethodDefinition method, string type, string name)
         {
             if (!method.HasBody) throw new InvalidOperationException("Missing body: " + method.FullName);
-            var matches = method.Body.Instructions.Select((instruction,index) => new {instruction,index}).Where(item => IsCall(item.instruction,type,name)).ToArray();
-            if (matches.Length != 1) throw new InvalidOperationException("Missing or ambiguous call: " + type + "." + name);
-            return matches[0].index;
+            var instructions = method.Body.Instructions;
+            int match = -1;
+            for (int i = 0; i < instructions.Count; i++)
+            {
+                if (!IsCall(instructions[i], type, name)) continue;
+                if (match >= 0) throw new InvalidOperationException("Missing or ambiguous call: " + type + "." + name);
+                match = i;
+            }
+            return match >= 0 ? match : throw new InvalidOperationException("Missing or ambiguous call: " + type + "." + name);
         }
         private static int Constant(Instruction instruction)
         {

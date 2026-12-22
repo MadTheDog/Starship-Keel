@@ -1,5 +1,10 @@
 # Starship Keel changelog
 
+## 0.2.5 (unreleased)
+
+- Skip idle atmosphere polling once registration closes with no observers. Scan lifecycle calls without allocating an object per instruction.
+- Test the region damage tree and legacy save queue separately, including missing save and replay calls and both terrain lattice sizes.
+
 ## 0.2.4
 
 - Add managed research and schematic gates, multi-input/output machine recipes and assembly modifiers, and save-scoped resource survey state.

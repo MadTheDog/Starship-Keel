@@ -36,25 +36,33 @@ var editAudit = typeof(ContractAudit).GetMethod("EvaluateTerrainEdits")
     ?? throw new Exception("Expected a dedicated terrain edit audit.");
 CapabilityResult EditAudit() => (CapabilityResult)editAudit.Invoke(null, new object[] { module })!;
 if (!EditAudit().Available) throw new Exception(EditAudit().Reason);
-var nativeEdit = module.GetType("World.Terrain.OctreeNodeResources").Methods.Single(method => method.Name == "UpdateDensitiesOnNode");
-var save = nativeEdit.Body.Instructions.Single(instruction => instruction.Operand is MethodReference reference && reference.Name == "QueueNodeSave");
-var saveOpcode = save.OpCode;
-save.OpCode = OpCodes.Nop;
-try
+var resources = module.GetType("World.Terrain.OctreeNodeResources");
+void RequirePersistenceCall(TypeDefinition type, string methodName, string callee)
 {
-    if (EditAudit().Available) throw new Exception("The terrain edit audit admitted a missing native save queue.");
+    var method = type.Methods.Single(m => m.Name == methodName);
+    var call = method.Body.Instructions.Single(i => i.Operand is MethodReference reference && reference.Name == callee);
+    var opcode = call.OpCode;
+    call.OpCode = OpCodes.Nop;
+    try
+    {
+        if (EditAudit().Available) throw new Exception($"Missing {methodName} -> {callee} was admitted.");
+    }
+    finally { call.OpCode = opcode; }
+    if (!EditAudit().Available) throw new Exception(EditAudit().Reason);
 }
-finally { save.OpCode = saveOpcode; }
 
-var payload = module.GetType("World.Terrain.OctreeNodeResources/NodeSaveRequest").Methods.Single(method => method.Name == "BuildPayload");
-var copy = payload.Body.Instructions.Single(instruction => instruction.Operand is MethodReference reference && reference.Name == "CopyToSameChunk");
-var copyOpcode = copy.OpCode;
-copy.OpCode = OpCodes.Nop;
-try
+if (resources.Methods.Any(m => m.Name == "RecordMiningDamage"))
 {
-    if (EditAudit().Available) throw new Exception("The terrain edit audit admitted a missing deferred live density copy.");
+    RequirePersistenceCall(resources, "RecordMiningDamage", "AccumulateDamage");
+    RequirePersistenceCall(resources, "RefreshMiningDamage", "QueueNodeSave");
+    RequirePersistenceCall(resources, "FlushPendingNodeSaves", "FlushDirtyTerrainRegions");
+    RequirePersistenceCall(resources, "ApplyTerrainEdits", "ApplyToChunk");
 }
-finally { copy.OpCode = copyOpcode; }
+else
+{
+    RequirePersistenceCall(resources, "UpdateDensitiesOnNode", "QueueNodeSave");
+    RequirePersistenceCall(module.GetType("World.Terrain.OctreeNodeResources/NodeSaveRequest"), "BuildPayload", "CopyToSameChunk");
+}
 
 var position = module.GetType("World.Terrain.OctreeNodeData").Methods.Single(method => method.Name == "GetPosition");
 var half = position.Body.Instructions.First(instruction => instruction.OpCode.Code == Code.Ldc_R4);
@@ -91,10 +99,13 @@ bool LatticeHit(float offset, float spacing, int width, float radius)
     float distance = Nearest(offset, spacing, width) * spacing - offset;
     return 3f * distance * distance < radius * radius;
 }
-if (LatticeHit(4f, 8f, 20, 3f))
-    throw new Exception("A brush inside the coarse lattice bounds did not reach any sample.");
-if (!LatticeHit(7f, 8f, 20, 3f))
-    throw new Exception("An interior sample reached by the brush was missed.");
-if (Nearest(-100f, 2f, 20) != 0 || Nearest(100f, 2f, 20) != 19)
-    throw new Exception("The nearest-sample lookup did not clamp to lattice endpoints.");
+foreach (int width in new[] { 16, 20 })
+{
+    if (LatticeHit(4f, 8f, width, 3f))
+        throw new Exception("A brush between coarse samples incorrectly registered a hit.");
+    if (!LatticeHit(7f, 8f, width, 3f))
+        throw new Exception("An interior sample reached by the brush was missed.");
+    if (Nearest(-100f, 2f, width) != 0 || Nearest(100f, 2f, width) != width - 1)
+        throw new Exception("The nearest-sample lookup did not clamp to lattice endpoints.");
+}
 Console.WriteLine("Terrain edit native contracts and bounded signed density math passed.");

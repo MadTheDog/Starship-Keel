@@ -56,6 +56,8 @@ namespace Sevo.Framework.Runtime
 
         internal static void Tick()
         {
+            // Only skip after the first safe phase has closed registration.
+            if (plan is { Length: 0 }) return;
             if (!IsAvailable || !GameloopManager.IsMainThread || Time.unscaledTime < nextTick) return;
             nextTick = Time.unscaledTime + 0.1f;
             bool canRead = WorldSurfaceQuery.IsSafePhase;
