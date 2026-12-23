@@ -163,6 +163,9 @@ namespace Sevo.Framework.Runtime
                 CapabilityResult keybinds;
                 CapabilityResult modalMenus;
                 CapabilityResult shipInteraction;
+                CapabilityResult dynamicBlockVisuals;
+                CapabilityResult dynamicBlockLights;
+                CapabilityResult blockParticles;
                 using(var metadata=AssemblyDefinition.ReadAssembly(game.Location))
                 {
                     status.AssemblyMvid=metadata.MainModule.Mvid.ToString("D");
@@ -270,6 +273,9 @@ namespace Sevo.Framework.Runtime
                     keybinds = ContractAudit.EvaluateKeybinds(metadata.MainModule);
                     modalMenus = ContractAudit.EvaluateModalMenus(metadata.MainModule);
                     shipInteraction = ContractAudit.EvaluateShipInteraction(metadata.MainModule);
+                    dynamicBlockVisuals = ContractAudit.EvaluateDynamicBlockVisuals(metadata.MainModule);
+                    dynamicBlockLights = ContractAudit.EvaluateDynamicBlockLights(metadata.MainModule);
+                    blockParticles = ContractAudit.EvaluateBlockParticles(metadata.MainModule);
                     if(attachmentCapability.Available && !FunctionalStockTemplate.DiscoverReceiverTemplates(metadata.MainModule))
                         attachmentCapability=new CapabilityResult(attachmentCapability.Name,false,"No native side-slot receiver layout was found.");
                 }
@@ -788,6 +794,37 @@ namespace Sevo.Framework.Runtime
                     () => InstallContentHookPatches(shipInteraction,
                         patches => ShipInteractionService.Install(patches, message => Logger.LogWarning(message)),
                         ShipInteractionService.Disable));
+                if (dynamicBlockVisuals.Available && !experimental)
+                    dynamicBlockVisuals = new CapabilityResult(dynamicBlockVisuals.Name, false, "Requires managed experimental brick registration.");
+                var dynamicVisualsHook = new Harmony(Id + ".dynamicvisuals");
+                try
+                {
+                    DynamicBlockVisualService.Install(
+                        dynamicVisualsHook,
+                        game,
+                        allowVisuals: dynamicBlockVisuals.Available,
+                        allowLights: dynamicBlockLights.Available,
+                        allowParticles: blockParticles.Available,
+                        message => Logger.LogWarning(message));
+                    contentHookStops.Add(() =>
+                    {
+                        try { DynamicBlockVisualService.Disable(); }
+                        finally { dynamicVisualsHook.UnpatchSelf(); }
+                    });
+                    if (dynamicBlockVisuals.Available && !DynamicBlockVisualService.IsAvailable)
+                        dynamicBlockVisuals = new CapabilityResult(dynamicBlockVisuals.Name, false, "Live render/preview bindings unavailable.");
+                }
+                catch (Exception exception)
+                {
+                    TryUnpatch(dynamicVisualsHook);
+                    DynamicBlockVisualService.Disable();
+                    dynamicBlockVisuals = new CapabilityResult(dynamicBlockVisuals.Name, false, "Dynamic visual hooks failed: " + exception.Message);
+                    dynamicBlockLights = new CapabilityResult(dynamicBlockLights.Name, false, "Dynamic visual hooks failed: " + exception.Message);
+                    blockParticles = new CapabilityResult(blockParticles.Name, false, "Dynamic visual hooks failed: " + exception.Message);
+                }
+                Logger.LogInfo(dynamicBlockVisuals.Name + ": " + dynamicBlockVisuals.Reason);
+                Logger.LogInfo(dynamicBlockLights.Name + ": " + dynamicBlockLights.Reason);
+                Logger.LogInfo(blockParticles.Name + ": " + blockParticles.Reason);
                 var stationCapabilities = new[] { stationBuyOffers, stationStock, orbitalPoints, modFactions,
                     stationMissions, stationServices, stationTraffic, generatedPoiLoot, surfaceSites };
                 if (!experimental && stationCapabilities.Any(capability => capability.Available))
@@ -800,7 +837,7 @@ namespace Sevo.Framework.Runtime
                 status.Capabilities=capabilities.Values.Concat(new[]{functionalCapability,functionalVisualsCapability,gateCapability,attachmentCapability,
                     visualCapability,materialCapability,paintCapability,repeatCapability,blockRepeatCapability,defaultPaintCapability,modularCapability,
                     codexCapability, items, itemCodex, itemVisuals, tintedItemSurface, machineRecipes, multiIoMachines, gathering, recipes, researchUnlockGates, fluids, oreGeneration, oreScanner, oreDiscovery, resourceFieldSurvey, terrainDepositScanner, terrainDepositNativeHighlights, terrainMaterials,
-                    bodyEnvironment, atmosphereSampling, atmospherePositionSampling, atmosphereObservers, terrainTextureOverrides, terrainMaterialRegistration, celestialLayout, galaxyCatalogPreview, galaxyCatalogPublication, terrainPlacement, terrainRadialPlacement, terrainAuthoredSurfacePlacement, terrainMiningDrops, planetTerrainGeneration, asteroidTerrainGeneration, storageConnectors, flushStoragePlacement, selectablePassThrough, nativeBlockVariants, contextActions, inventoryViews, worldSurfaceQuery, terrainAnchors, terrainAnchorAttachments, gridRecovery, wreckClaim, stockWreckClaim, terrainEdits, asteroidTerrainEdits, seatedPoseTargets, dismountPoses, blockAssemblies, shipyardAssemblyEligibility, machineWorkRateModifiers, transferLinks, gridPhysics, gridPointMotion, passivePivots, articulatedHitches, sublightControl, preparedSublightControl, unpilotedSublightControl, cameraView, mechanismPaths, connectedRails, stockRailTools, gridAttachments, gridDestruction, navigationMarkers, persistentWaypoints, persistentWaypointMap, navigationTargets, logicOutputs, vehicleControl, waypointFlight, paintTools, keybinds, modalMenus, shipInteraction})
+                    bodyEnvironment, atmosphereSampling, atmospherePositionSampling, atmosphereObservers, terrainTextureOverrides, terrainMaterialRegistration, celestialLayout, galaxyCatalogPreview, galaxyCatalogPublication, terrainPlacement, terrainRadialPlacement, terrainAuthoredSurfacePlacement, terrainMiningDrops, planetTerrainGeneration, asteroidTerrainGeneration, storageConnectors, flushStoragePlacement, selectablePassThrough, nativeBlockVariants, contextActions, inventoryViews, worldSurfaceQuery, terrainAnchors, terrainAnchorAttachments, gridRecovery, wreckClaim, stockWreckClaim, terrainEdits, asteroidTerrainEdits, seatedPoseTargets, dismountPoses, blockAssemblies, shipyardAssemblyEligibility, machineWorkRateModifiers, transferLinks, gridPhysics, gridPointMotion, passivePivots, articulatedHitches, sublightControl, preparedSublightControl, unpilotedSublightControl, cameraView, mechanismPaths, connectedRails, stockRailTools, gridAttachments, gridDestruction, navigationMarkers, persistentWaypoints, persistentWaypointMap, navigationTargets, logicOutputs, vehicleControl, waypointFlight, paintTools, keybinds, modalMenus, shipInteraction, dynamicBlockVisuals, dynamicBlockLights, blockParticles})
                     .Concat(stationCapabilities)
                     .Select(result=>new StatusCapability{Name=result.Name,Available=result.Available,Reason=result.Reason}).ToArray();
                 Logger.LogInfo(functionalCapability.Name+": "+functionalCapability.Reason);
@@ -1327,7 +1364,7 @@ namespace Sevo.Framework.Runtime
                     ? "The stock hull contract is unavailable."
                     : definition.PrepareTemplate is { } prepare
                         ? CheckPreparedTemplate(prepare,!definition.RequiresWeaponAttachments || attachmentHarmony!=null,
-                            definition.Kind is not (ContentKind.Ordinary or ContentKind.PreparedBlock or ContentKind.StorageConnector or ContentKind.NativeBlockVariant))
+                            definition.Kind is not (ContentKind.Ordinary or ContentKind.PreparedBlock or ContentKind.StorageConnector or ContentKind.NativeBlockVariant or ContentKind.VisualPart))
                         : null;
                 if(failure==null)
                 {
@@ -1364,6 +1401,7 @@ namespace Sevo.Framework.Runtime
             adapter.InitializeManagedResources(registration,limits!);
             adapter.ValidateResources(registration,limits!,false);
             ResearchRegistration.PublishBrickKeys(allocator, registration);
+            DynamicBlockVisualService.PublishVisualParts(allocator, registration);
             status.RegistrationAdmitted=true;
             status.RegisteredDefinitions=registration.Owned.Count;
             status.RegisteredFunctionalBlocks=admitted.Count(definition=>definition.IsFunctional);
@@ -1437,6 +1475,7 @@ namespace Sevo.Framework.Runtime
         {
             var plugin=instance; if(plugin==null) return;
             StopFunctionalCommands();
+            DynamicBlockVisualService.ResetSession();
             plugin.EnsureNotFailed(); plugin.status.ResourcesReady=false; plugin.resourceChecksPassed=false;
             plugin.status.Reason="Native resource reload started; awaiting readiness validation.";
             if(plugin.experimental) plugin.registration?.VerifyOwnership();
@@ -1446,6 +1485,7 @@ namespace Sevo.Framework.Runtime
         {
             if(instance==null) return;
             StopFunctionalCommands();
+            DynamicBlockVisualService.ResetSession();
             MachineAssemblyModifierService.ResetWorld();
             instance.status.ResourcesReady=false; instance.resourceChecksPassed=false;
             if(!instance.status.Failed) instance.status.Reason="Native resources are being released; resource readiness cleared.";

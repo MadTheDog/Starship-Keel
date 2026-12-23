@@ -10,6 +10,7 @@
 - Support vanilla stock ores (`stock:ore:<iron|copper|coal|gold|silver|cobalt>`), ingots (`stock:ingot:<iron|copper|gold|silver|cobalt|silicon>`), and crystal `WorldPropId` items in `MachineItemStack` / `NativeMachinePort` (matching any stock ore rock variant in cargo and conveyor requests).
 - Add an 8-parameter `ItemDefinition` constructor overload accepting `ItemVisualDefinition` for contextual `WorldItemType.ore` / `ingot` items, and apply custom item tints to contextual ore/ingot visuals in `ItemVisualResources`.
 - Add `ItemSurfaceMode.TintedSmooth` borrowing the opaque smooth metallic `WorldPropId.ingot` donor surface for manufactured, crystal, canister, and electronic custom item meshes (leaving rocky `ItemSurfaceMode.Tinted` for raw stone/ore chunks).
+- Add `ContentRegistration.RegisterVisualPart`, `DynamicBlockVisualService` (animated child `SkyTransformData` GPU-compiled sub-parts, Codex `ItemPreview` resting-part attachments, deferred dynamic point lights via `LightRendererResources`, and native GPU particle loops/bursts via `ParticleInstanceData`), and independent per-feature contract audits (`dynamicBlockVisuals`, `dynamicBlockLights`, `blockParticles`).
 
 ## 0.2.5
 

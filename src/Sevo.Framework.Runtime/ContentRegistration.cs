@@ -22,7 +22,7 @@ namespace Sevo.Framework.Runtime
         { Key=key; Revision=revision; Factory=factory; PrepareTemplate=prepareTemplate; Kind=kind; OwnedRepeat=ownedRepeat; }
     }
 
-    internal enum ContentKind { Ordinary, Functional, AttachmentReceiver, Attachment, ReceiverRepeat, StorageConnector, NativeBlockVariant, PreparedBlock, BlockRepeat }
+    internal enum ContentKind { Ordinary, Functional, AttachmentReceiver, Attachment, ReceiverRepeat, StorageConnector, NativeBlockVariant, PreparedBlock, BlockRepeat, VisualPart }
 
     public sealed class RegistrationCatalog
     {
@@ -103,6 +103,18 @@ namespace Sevo.Framework.Runtime
             var category=options?.CodexCategory==null ? null : RequireCodexCategory(options.CodexCategory);
             RegisterPrepared(ownerId,localName,revision,displayName,selectTemplate,null,null,ContentKind.PreparedBlock,
                 codexCategory:category,selectBlockVisual:options?.SelectVisual,compoundCollider:options?.Collider,gridOptions:options?.Grid,blockRepeat:options?.RepeatVisual,placementGizmo:options?.PlacementGizmo);
+        }
+
+        /// <summary>
+        /// Declares a hidden, non-Codex GPU-compiled visual sub-part mesh centered around its local (0,0,0) pivot,
+        /// intended for dynamic animation via <see cref="DynamicBlockVisualService"/>.
+        /// </summary>
+        public static void RegisterVisualPart(string ownerId,string localName,int revision,
+            Func<Brick?> selectTemplate,Func<BlockVisualDefinition?> selectVisual)
+        {
+            if(selectVisual==null) throw new ArgumentNullException(nameof(selectVisual));
+            RegisterPrepared(ownerId,localName,revision,localName,selectTemplate,null,null,ContentKind.VisualPart,
+                selectBlockVisual:selectVisual);
         }
 
         /// <summary>Declares a functional receiver using a stock side-slot layout and an explicit set of compatible content keys.</summary>
@@ -200,7 +212,7 @@ namespace Sevo.Framework.Runtime
         {
             if (string.IsNullOrWhiteSpace(displayName)) throw new ArgumentException("A display name is required.",nameof(displayName));
             if (selectTemplate==null) throw new ArgumentNullException(nameof(selectTemplate));
-            if (kind is not (ContentKind.Attachment or ContentKind.PreparedBlock) && behaviorFactory==null)
+            if (kind is not (ContentKind.Attachment or ContentKind.PreparedBlock or ContentKind.VisualPart) && behaviorFactory==null)
                 throw new ArgumentNullException(nameof(behaviorFactory));
             var key=ownerId+":"+localName;
             FunctionalStockTemplate? template=null;
@@ -216,6 +228,7 @@ namespace Sevo.Framework.Runtime
                 var tab=Plugin.ResolveCodexCategory(codexCategory,defaultTab,key);
                 if(kind==ContentKind.Attachment) return prepared.CreateAttachment(id,displayName,key,tab);
                 if(kind==ContentKind.PreparedBlock) return prepared.CreateOrdinaryBlock(id,displayName,tab);
+                if(kind==ContentKind.VisualPart) return prepared.CreateVisualPart(id,displayName);
                 var binding=new FunctionalBinding(key,id,behaviorFactory!,compatibleAttachmentKeys);
                 return prepared.Create(id,displayName,binding,tab);
             },()=>
@@ -224,7 +237,11 @@ namespace Sevo.Framework.Runtime
                 if(blockRepeat!=null && !template!.TryPrepareBlockRepeat(ownedRepeat!.Key,blockRepeat,out reason)) return reason;
                 if(blockRepeat==null && ownedRepeat!=null && !template!.TryPrepareRepeat(ownedRepeat.Key,selectRepeatVisual!,modularSections,out reason)) return reason;
                 if(selectVisual!=null && (!modularSections || template!.UsesModularSections)) template!.PrepareVisual(key,selectVisual);
-                if(selectBlockVisual!=null) template!.PrepareBlockVisual(key,selectBlockVisual);
+                if(kind==ContentKind.VisualPart && selectBlockVisual!=null)
+                {
+                    if(!template!.TryPrepareVisualPart(key,selectBlockVisual,out reason)) return reason;
+                }
+                else if(selectBlockVisual!=null) template!.PrepareBlockVisual(key,selectBlockVisual);
                 return null;
             },kind,ownedRepeat);
         }

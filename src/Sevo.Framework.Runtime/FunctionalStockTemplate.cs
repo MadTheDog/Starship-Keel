@@ -36,8 +36,12 @@ namespace Sevo.Framework.Runtime
                 ? template.repeatAxis : -1;
         internal bool UsesModularSections => modularBay.HasValue;
         private bool HasBlockEnvelope => visual?.RenderEnvelope.HasValue == true && !visual.ShiftToEnvelopeCenter;
-        private bool UsesCustomGeometry => kind==ContentKind.BlockRepeat || compoundCollider != null || gridOptions != null || HasBlockEnvelope;
-        private Bounds RootBounds => compoundCollider?.ColliderBounds ?? (HasBlockEnvelope ? source.VoxelCollider.bounds : source.boundsOverride);
+        private bool UsesCustomGeometry => kind is ContentKind.BlockRepeat or ContentKind.VisualPart || compoundCollider != null || gridOptions != null || HasBlockEnvelope;
+        private Bounds RootBounds => compoundCollider?.ColliderBounds
+            ?? (kind == ContentKind.VisualPart && visual?.RenderEnvelope is { } env ? env
+            : HasBlockEnvelope ? source.VoxelCollider.bounds : source.boundsOverride);
+        internal static bool IsVisualPart(Brick? brick) =>
+            brick != null && Bindings.TryGetValue(brick, out var template) && template.kind == ContentKind.VisualPart;
         private StockRepeatUse RepeatUse => kind switch
         {
             ContentKind.AttachmentReceiver => StockRepeatUse.Receiver,
@@ -138,6 +142,7 @@ namespace Sevo.Framework.Runtime
                 reason="The receiver or attachment does not match the native side-slot resize rules.";
                 return false;
             }
+            if(kind==ContentKind.VisualPart) mode=new ResizeMode(mode.unit);
             template=new FunctionalStockTemplate(source,mode,args,kind,compoundCollider,gridOptions,placementGizmo);
             return true;
         }
@@ -308,11 +313,17 @@ namespace Sevo.Framework.Runtime
             return Complete(brick);
         }
 
+        internal Brick CreateVisualPart(int id,string displayName)
+        {
+            var brick=new Brick(id,displayName,source.nameMesh,resizeMode,recipe);
+            return Complete(brick);
+        }
+
         private Brick Complete(Brick brick)
         {
             brick.colliderShape=compoundCollider?.RootShape(source.colliderShape) ?? source.colliderShape;
             brick.boundsOverride=RootBounds;
-            brick.boundsCulling=compoundCollider?.BoundsCulling ?? source.boundsCulling;
+            brick.boundsCulling=kind==ContentKind.VisualPart ? RootBounds : (compoundCollider?.BoundsCulling ?? source.boundsCulling);
             if(compoundCollider!=null) brick.SubShapes=compoundCollider.ToNativeSubShapes();
             brick.CollisionWidth=source.CollisionWidth;
             brick.CollisionScaleFactor=source.CollisionScaleFactor;
@@ -381,7 +392,7 @@ namespace Sevo.Framework.Runtime
             var grid = template.gridOptions;
             return mode.Equals(template.resizeMode)
                 && brick.boundsOverride.Equals(template.RootBounds)
-                && brick.boundsCulling.Equals(collider?.BoundsCulling ?? source.boundsCulling)
+                && brick.boundsCulling.Equals(template.kind==ContentKind.VisualPart ? template.RootBounds : (collider?.BoundsCulling ?? source.boundsCulling))
                 && brick.isDynamicGridSize == (grid?.IsDynamicGridSize ?? source.isDynamicGridSize)
                 && brick.gridLevel == (grid?.GridLevel ?? source.gridLevel)
                 && brick.minGridSize == (grid?.MinGridSize ?? source.minGridSize)
@@ -398,6 +409,18 @@ namespace Sevo.Framework.Runtime
 
         internal void PrepareBlockVisual(string key,Func<BlockVisualDefinition?> selectVisual)
             => visual=Plugin.PrepareBlockVisual(key,source,selectVisual,compoundCollider?.ColliderBounds);
+
+        internal bool TryPrepareVisualPart(string key,Func<BlockVisualDefinition?> selectVisual,out string reason)
+        {
+            visual=Plugin.PrepareBlockVisual(key,source,selectVisual,null);
+            if(visual==null)
+            {
+                reason="The visual part requires a valid custom visual definition.";
+                return false;
+            }
+            reason="";
+            return true;
+        }
 
         internal static bool MatchesBlockRepeat(Brick brick,Brick? section) =>
             Bindings.TryGetValue(brick,out var template) && template.blockRepeat is { } options
