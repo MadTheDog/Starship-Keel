@@ -327,10 +327,10 @@ namespace Sevo.Framework.Runtime
             if(compoundCollider!=null) brick.SubShapes=compoundCollider.ToNativeSubShapes();
             brick.CollisionWidth=source.CollisionWidth;
             brick.CollisionScaleFactor=source.CollisionScaleFactor;
-            brick.isDynamicGridSize=gridOptions?.IsDynamicGridSize ?? source.isDynamicGridSize;
-            brick.gridLevel=gridOptions?.GridLevel ?? source.gridLevel;
-            brick.minGridSize=gridOptions?.MinGridSize ?? source.minGridSize;
-            brick.maxGridSize=gridOptions?.MaxGridSize ?? source.maxGridSize;
+            brick.isDynamicGridSize=kind==ContentKind.VisualPart ? false : (gridOptions?.IsDynamicGridSize ?? source.isDynamicGridSize);
+            brick.gridLevel=kind==ContentKind.VisualPart ? 3 : (gridOptions?.GridLevel ?? source.gridLevel);
+            brick.minGridSize=kind==ContentKind.VisualPart ? 3 : (gridOptions?.MinGridSize ?? source.minGridSize);
+            brick.maxGridSize=kind==ContentKind.VisualPart ? 3 : (gridOptions?.MaxGridSize ?? source.maxGridSize);
             brick.gridLockOffset=source.gridLockOffset;
             brick.IsFacingForward=source.IsFacingForward;
             brick.NoMirroring=kind==ContentKind.Attachment || source.NoMirroring;
@@ -393,15 +393,20 @@ namespace Sevo.Framework.Runtime
             return mode.Equals(template.resizeMode)
                 && brick.boundsOverride.Equals(template.RootBounds)
                 && brick.boundsCulling.Equals(template.kind==ContentKind.VisualPart ? template.RootBounds : (collider?.BoundsCulling ?? source.boundsCulling))
-                && brick.isDynamicGridSize == (grid?.IsDynamicGridSize ?? source.isDynamicGridSize)
-                && brick.gridLevel == (grid?.GridLevel ?? source.gridLevel)
-                && brick.minGridSize == (grid?.MinGridSize ?? source.minGridSize)
-                && brick.maxGridSize == (grid?.MaxGridSize ?? source.maxGridSize)
+                && brick.isDynamicGridSize == (template.kind==ContentKind.VisualPart ? false : (grid?.IsDynamicGridSize ?? source.isDynamicGridSize))
+                && brick.gridLevel == (template.kind==ContentKind.VisualPart ? 3 : (grid?.GridLevel ?? source.gridLevel))
+                && brick.minGridSize == (template.kind==ContentKind.VisualPart ? 3 : (grid?.MinGridSize ?? source.minGridSize))
+                && brick.maxGridSize == (template.kind==ContentKind.VisualPart ? 3 : (grid?.MaxGridSize ?? source.maxGridSize))
                 && (collider == null ? brick.SubShapes == null : collider.MatchesPrimitives(brick.SubShapes));
         }
 
         internal static CompoundColliderDefinition? ColliderFor(Brick brick) =>
             Bindings.TryGetValue(brick,out var template) ? template.compoundCollider : null;
+
+        internal static Bounds? ExpectedColliderBounds(Brick brick) =>
+            Bindings.TryGetValue(brick,out var template)
+                ? template.compoundCollider?.ColliderBounds ?? (template.kind==ContentKind.VisualPart ? template.RootBounds : (Bounds?)null)
+                : null;
 
         internal void PrepareVisual(string key,Func<WeaponAttachmentVisual?> selectVisual,Bounds? renderEnvelope=null)
             => visual=Plugin.PrepareAttachmentVisual(key,source,selectVisual,

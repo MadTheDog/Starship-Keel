@@ -76,12 +76,13 @@ namespace Sevo.Framework.Runtime
                 return;
 
             float gridScale = host.brickData.GridSize;
+            float scaled = localScale * gridScale;
             SkyTransformData st = SkyTransformData.datas[transformId];
             st.parentId = host.TransformId;
             st.localPosition = host.BlockToEntity(localPosition * gridScale);
             st.localRotation = host.quaternion * localRotation;
-            st.localScale = localScale;
-            st.scale = localScale;
+            st.localScale = scaled;
+            st.scale = scaled;
             SkyTransformData.datas[transformId] = st;
         }
 
@@ -96,7 +97,7 @@ namespace Sevo.Framework.Runtime
             var subBd = new BrickInstanceData
             {
                 brickId = checked((ushort)partBrick.brickID),
-                gridLevel = host.brickData.gridLevel,
+                gridLevel = 3,
                 healthScore = 255,
                 color = current,
                 material = host.brickData.material,
@@ -380,13 +381,14 @@ namespace Sevo.Framework.Runtime
             try
             {
                 float gridScale = host.brickData.GridSize;
+                float scaled = localScale * gridScale;
                 var st = new SkyTransformData
                 {
                     parentId = host.TransformId,
                     localPosition = host.BlockToEntity(localPosition * gridScale),
                     localRotation = host.quaternion * localRotation,
-                    localScale = localScale,
-                    scale = localScale
+                    localScale = scaled,
+                    scale = scaled
                 };
                 transformId = SkyTransformData.RegisterAndUpdate(st, true);
                 if (transformId <= 0)
@@ -402,7 +404,7 @@ namespace Sevo.Framework.Runtime
                 var subBd = new BrickInstanceData
                 {
                     brickId = checked((ushort)partBrick.brickID),
-                    gridLevel = host.brickData.gridLevel,
+                    gridLevel = 3,
                     healthScore = 255,
                     color = host.brickData.color,
                     material = host.brickData.material,
@@ -674,7 +676,7 @@ namespace Sevo.Framework.Runtime
                 return;
 
             var allocated = PreviewAllocatedDataIds.GetOrCreateValue(__instance);
-            byte gridLevel = hostBrick.isDynamicGridSize ? (byte)3 : (byte)0;
+            const byte gridLevel = 3;
 
             for (int i = 0; i < specs.Count; i++)
             {
