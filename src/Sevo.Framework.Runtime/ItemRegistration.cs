@@ -41,7 +41,14 @@ namespace Sevo.Framework.Runtime
         /// <summary>Creates a contextual item with an optional compact symbol for native inventory slots.</summary>
         public ItemDefinition(WorldPropCommon.WorldPropId stockTemplate, string displayName, string description,
             WorldItemType category, string materialKey, Color32 tint, string? materialSymbol)
-            : this(stockTemplate, displayName, description, null, category, materialKey, tint)
+            : this(stockTemplate, displayName, description, category, materialKey, tint, materialSymbol, null)
+        {
+        }
+
+        /// <summary>Creates a contextual ore or ingot item with an optional compact symbol and custom 3D mesh visual.</summary>
+        public ItemDefinition(WorldPropCommon.WorldPropId stockTemplate, string displayName, string description,
+            WorldItemType category, string materialKey, Color32 tint, string? materialSymbol, ItemVisualDefinition? visual)
+            : this(stockTemplate, displayName, description, visual, category, materialKey, tint)
         {
             if (category is not (WorldItemType.ore or WorldItemType.ingot))
                 throw new ArgumentOutOfRangeException(nameof(category));

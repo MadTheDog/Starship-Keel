@@ -181,6 +181,21 @@ internal static class MultiIoMachineTests
         Check(Calls("Tick", "CancelRoutes") && Calls("Discard", "CancelRoutes") && Calls("Remove", "Discard")
             && Calls("AfterLoad", "Discard") && Calls("Reset", "CancelRoutes") && Calls("BindPort", "Dispose"),
             "idle, removed, reloaded and rebound stock machines cancel their owned routes");
+
+        // 5. Vanilla stock ore/ingot/crystal keys accepted; invalid forms rejected.
+        foreach (var validKey in new[]
+        {
+            "stock:ore:iron", "stock:ore:copper", "stock:ore:coal", "stock:ore:gold", "stock:ore:silver", "stock:ore:cobalt",
+            "stock:ingot:iron", "stock:ingot:copper", "stock:ingot:gold", "stock:ingot:silver", "stock:ingot:cobalt", "stock:ingot:silicon",
+            "stock:321"
+        })
+        {
+            var stack = new MachineItemStack(validKey, 2);
+            Check(stack.ItemKey == validKey && stack.Quantity == 2, "accepted stock key " + validKey);
+        }
+        foreach (var badKey in new[] { "stock:ore:unknown", "stock:ingot:coal", "stock:ore:", "stock:ingot:" })
+            Reject(() => new MachineItemStack(badKey, 1), "rejected invalid stock key " + badKey);
+
         return checks;
     }
 }

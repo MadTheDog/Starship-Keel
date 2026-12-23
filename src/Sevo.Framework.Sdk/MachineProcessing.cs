@@ -81,7 +81,9 @@ namespace Sevo.Framework.Sdk
 
     public sealed class MachineItemStack
     {
-        private static readonly Regex StockPattern = new Regex(@"\Astock:[1-9][0-9]*\z", RegexOptions.CultureInvariant);
+        private static readonly Regex StockPattern = new Regex(
+            @"\Astock:(?:[1-9][0-9]*|ore:(?:iron|copper|coal|gold|silver|cobalt)|ingot:(?:iron|copper|gold|silver|cobalt|silicon))\z",
+            RegexOptions.CultureInvariant);
 
         public string ItemKey { get; }
         public int Quantity { get; }

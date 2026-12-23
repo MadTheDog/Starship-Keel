@@ -7,6 +7,8 @@
 - Raise ordinary and functional block meshes and their repeat sections to 16,384 input vertices and 8,192 triangles per visual. Weapon visuals keep their original limits.
 - Add fixed-size repeat sections for single-axis managed blocks. The host owns the stretched collider and a separate hidden key identifies the section. See the [functional guide](docs/KEEL-FUNCTIONAL.md) for placement, preview and compatibility limits.
 - Add optional `FunctionalBlockOptions.PlacementGizmo` (`BlockPlacementGizmoOptions`) to opt managed blocks into native placement-only directional gizmo arrows (`Forward`, `Up`, `Right`, `Left`).
+- Support vanilla stock ores (`stock:ore:<iron|copper|coal|gold|silver|cobalt>`), ingots (`stock:ingot:<iron|copper|gold|silver|cobalt|silicon>`), and crystal `WorldPropId` items in `MachineItemStack` / `NativeMachinePort` (matching any stock ore rock variant in cargo and conveyor requests).
+- Add an 8-parameter `ItemDefinition` constructor overload accepting `ItemVisualDefinition` for contextual `WorldItemType.ore` / `ingot` items, and apply custom item tints to contextual ore/ingot visuals in `ItemVisualResources`.
 
 ## 0.2.5
 

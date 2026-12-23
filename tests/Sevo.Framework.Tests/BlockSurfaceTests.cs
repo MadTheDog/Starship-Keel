@@ -101,6 +101,13 @@ internal static class BlockSurfaceTests
         Check(new FunctionalBlockOptions().PlacementGizmo==null,"placement gizmo opt-in only");
         var gizmo=new BlockPlacementGizmoOptions(forward:true,left:true);
         Check(gizmo.Forward && !gizmo.Up && !gizmo.Right && gizmo.Left,"placement gizmo flags");
+        using var itemRt=ModuleDefinition.ReadModule(typeof(ItemDefinition).Assembly.Location);
+        var itemDefType=itemRt.GetType("Sevo.Framework.Runtime.ItemDefinition");
+        Check(itemDefType.Methods.Any(m=>m.IsConstructor && m.IsPublic && m.Parameters.Count==7),
+            "existing 7-arg contextual ItemDefinition constructor preserved");
+        Check(itemDefType.Methods.Any(m=>m.IsConstructor && m.IsPublic && m.Parameters.Count==8
+            && m.Parameters.Last().ParameterType.Name=="ItemVisualDefinition"),
+            "new 8-arg contextual ItemDefinition constructor accepts ItemVisualDefinition");
         Reject<ArgumentException>(()=>new BlockRepeatVisualOptions("",()=>null));
         Reject<ArgumentNullException>(()=>new BlockRepeatVisualOptions("section",null!));
         Reject<ArgumentOutOfRangeException>(()=>new BlockRepeatVisualOptions("section",()=>null,0));

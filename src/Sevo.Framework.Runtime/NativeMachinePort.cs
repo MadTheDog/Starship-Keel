@@ -7,6 +7,7 @@ using Manager;
 using Sevo.Framework.Sdk;
 using VoxelEngine;
 using World;
+using World.Terrain;
 
 namespace Sevo.Framework.Runtime
 {
@@ -70,13 +71,83 @@ namespace Sevo.Framework.Runtime
         internal static bool TryItem(string key, float quantity, out ItemInstanceData item)
         {
             if (ItemRegistration.TryCreateItemData(key, quantity, out item)) return true;
-            if (!key.StartsWith("stock:", StringComparison.Ordinal) ||
-                !int.TryParse(key.Substring(6), NumberStyles.None, CultureInfo.InvariantCulture, out var id)
-                || id <= 0 || !Enum.IsDefined(typeof(WorldPropCommon.WorldPropId), (WorldPropCommon.WorldPropId)id)) return false;
+            if (!key.StartsWith("stock:", StringComparison.Ordinal)) return false;
             var prefabs = ItemInstanceRenderResources.PrefabDatas;
-            if (!prefabs.IsCreated || id >= prefabs.Length || prefabs[id].itemType != WorldItemType.craftingParts) return false;
-            item = new ItemInstanceData { prefabId = id, itemType = WorldItemType.craftingParts, quantity = quantity };
+            if (!prefabs.IsCreated) return false;
+            string token = key.Substring(6);
+            if (token.StartsWith("ore:", StringComparison.Ordinal))
+            {
+                if (!TryStockMetal(token.Substring(4), out var mat)) return false;
+                int orePrefab = (int)WorldPropCommon.WorldPropId.rockSmallA;
+                if (orePrefab <= 0 || orePrefab >= prefabs.Length) return false;
+                var color = MaterialGradientGenerator.GetMetalColor(mat);
+                item = new ItemInstanceData
+                {
+                    prefabId = orePrefab,
+                    itemType = WorldItemType.ore,
+                    contextualDataId = (int)mat,
+                    scale = 1f,
+                    color = color,
+                    colorSec = color,
+                    quantity = quantity
+                };
+                return true;
+            }
+            if (token.StartsWith("ingot:", StringComparison.Ordinal))
+            {
+                string metal = token.Substring(6);
+                if (metal == "silicon")
+                {
+                    int siPrefab = (int)WorldPropCommon.WorldPropId.ingot_silicon;
+                    if (siPrefab <= 0 || siPrefab >= prefabs.Length) return false;
+                    var siColor = MaterialGradientGenerator.COLOR_SILICON;
+                    item = new ItemInstanceData
+                    {
+                        prefabId = siPrefab,
+                        itemType = WorldItemType.ingot,
+                        contextualDataId = 0,
+                        scale = 1f,
+                        color = siColor,
+                        colorSec = siColor,
+                        quantity = quantity
+                    };
+                    return true;
+                }
+                if (!TryStockMetal(metal, out var mat)) return false;
+                int ingotPrefab = (int)WorldPropCommon.WorldPropId.ingot;
+                if (ingotPrefab <= 0 || ingotPrefab >= prefabs.Length) return false;
+                var color = MaterialGradientGenerator.GetMetalColor(mat);
+                item = new ItemInstanceData
+                {
+                    prefabId = ingotPrefab,
+                    itemType = WorldItemType.ingot,
+                    contextualDataId = (int)mat,
+                    scale = 1f,
+                    color = color,
+                    colorSec = color,
+                    quantity = quantity
+                };
+                return true;
+            }
+            if (!int.TryParse(token, NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+                || id <= 0 || !Enum.IsDefined(typeof(WorldPropCommon.WorldPropId), (WorldPropCommon.WorldPropId)id)) return false;
+            if (id >= prefabs.Length || prefabs[id].itemType is not (WorldItemType.craftingParts or WorldItemType.crystal)) return false;
+            item = new ItemInstanceData { prefabId = id, itemType = prefabs[id].itemType, quantity = quantity };
             return true;
+        }
+
+        private static bool TryStockMetal(string name, out MaterialGradientType material)
+        {
+            switch (name)
+            {
+                case "iron": material = MaterialGradientType.iron; return true;
+                case "copper": material = MaterialGradientType.copper; return true;
+                case "coal": material = MaterialGradientType.coal; return true;
+                case "gold": material = MaterialGradientType.gold; return true;
+                case "silver": material = MaterialGradientType.silver; return true;
+                case "cobalt": material = MaterialGradientType.cobalt; return true;
+                default: material = default; return false;
+            }
         }
 
         private bool Resolve(string key, float quantity, bool fluid, bool emitting, out StorageContainerData slot, out ItemInstanceData item)
@@ -95,8 +166,13 @@ namespace Sevo.Framework.Runtime
             return true;
         }
 
+        private static bool IsStockOre(ItemInstanceData value) =>
+            value.itemType == WorldItemType.ore && value.contextualDataId > 0 && !ItemResources.Owns(value.prefabId);
+
         private static bool Matches(ItemInstanceData a, ItemInstanceData b) =>
-            a.itemType == b.itemType && a.prefabId == b.prefabId && a.contextualDataId == b.contextualDataId
+            a.itemType == b.itemType
+            && (a.prefabId == b.prefabId || (IsStockOre(a) && IsStockOre(b)))
+            && a.contextualDataId == b.contextualDataId
             && a.itemFlags == b.itemFlags && a.additionalData == b.additionalData && !a.HasLiveReleaseComponents();
 
         internal static List<ItemInstanceData> Stacks(StorageContainerData slot, ItemInstanceData identity)
@@ -152,7 +228,7 @@ namespace Sevo.Framework.Runtime
                 if (count <= 0f || (!push && storage.capacityAvailable < item.GetUnitaryVolumeInLiter(StorageCommon.CONTEXT))) return;
                 var location = fluid ? tanks[key] : push ? output : input;
                 if (!wanted.TryGetValue(location, out var requests)) wanted.Add(location, requests = new List<ItemRequestData>());
-                var route = new ItemRequestData { itemType = item.itemType, prefabId = item.prefabId, contextualDataId = item.contextualDataId,
+                var route = new ItemRequestData { itemType = item.itemType, prefabId = IsStockOre(item) ? 0 : item.prefabId, contextualDataId = item.contextualDataId,
                     itemFlags = item.itemFlags, quantity = count, requestType = push ? RequestType.push : RequestType.pull, targetType = RequestTargetType.any };
                 var index = requests.FindIndex(existing => existing.IsMatching(route) && existing.requestType == route.requestType);
                 if (index < 0) requests.Add(route);

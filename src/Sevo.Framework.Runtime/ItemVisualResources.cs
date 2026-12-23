@@ -203,7 +203,7 @@ namespace Sevo.Framework.Runtime
         private static void ApplyTint(ref ItemInstanceData __instance, out (Color32 Primary, Color32 Secondary)? __state)
         {
             __state = null;
-            if (__instance.itemType == WorldItemType.craftingParts
+            if (__instance.itemType is WorldItemType.craftingParts or WorldItemType.ore or WorldItemType.ingot
                 && Tints.TryGetValue(__instance.prefabId, out var style) && ItemResources.Owns(__instance.prefabId))
             {
                 __state = (__instance.color, __instance.colorSec);
