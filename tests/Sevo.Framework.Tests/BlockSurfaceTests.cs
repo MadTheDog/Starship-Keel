@@ -108,6 +108,21 @@ internal static class BlockSurfaceTests
         Check(itemDefType.Methods.Any(m=>m.IsConstructor && m.IsPublic && m.Parameters.Count==8
             && m.Parameters.Last().ParameterType.Name=="ItemVisualDefinition"),
             "new 8-arg contextual ItemDefinition constructor accepts ItemVisualDefinition");
+        Check(Enum.IsDefined(typeof(ItemSurfaceMode), ItemSurfaceMode.TintedSmooth),
+            "smooth metallic ItemSurfaceMode.TintedSmooth available");
+        var tintAudit=ContractAudit.EvaluateTintedItemSurface(module);
+        Check(tintAudit.Available,tintAudit.Reason);
+        var tintMvid=module.Mvid;
+        try
+        {
+            module.Mvid=Guid.NewGuid();
+            Check(ContractAudit.EvaluateTintedItemSurface(module).Available,"tinted item surface audit identity-independent");
+        }
+        finally { module.Mvid=tintMvid; }
+        var ivrType=itemRt.GetType("Sevo.Framework.Runtime.ItemVisualResources");
+        Check(ivrType.Methods.Single(m=>m.Name=="ReadSmoothTintedMaterial").Body.Instructions.Any(x=>
+            x.OpCode.Code==Code.Ldc_I4_1 || (x.OpCode.Code==Code.Ldc_I4 && Equals(x.Operand,1))),
+            "ReadSmoothTintedMaterial references native ingot donor");
         Reject<ArgumentException>(()=>new BlockRepeatVisualOptions("",()=>null));
         Reject<ArgumentNullException>(()=>new BlockRepeatVisualOptions("section",null!));
         Reject<ArgumentOutOfRangeException>(()=>new BlockRepeatVisualOptions("section",()=>null,0));

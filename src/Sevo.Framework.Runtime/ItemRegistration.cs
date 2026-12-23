@@ -83,7 +83,8 @@ namespace Sevo.Framework.Runtime
     public enum ItemSurfaceMode
     {
         StockMaterial,
-        Tinted
+        Tinted,
+        TintedSmooth
     }
 
     /// <summary>A readable mesh in local metres with a native surface and independent box collider.</summary>
@@ -102,7 +103,7 @@ namespace Sevo.Framework.Runtime
         public ItemVisualDefinition(Mesh mesh, Color32 tint, Bounds colliderBox, ItemSurfaceMode surface)
         {
             if (mesh == null) throw new ArgumentNullException(nameof(mesh));
-            if (surface != ItemSurfaceMode.StockMaterial && surface != ItemSurfaceMode.Tinted)
+            if (surface != ItemSurfaceMode.StockMaterial && surface != ItemSurfaceMode.Tinted && surface != ItemSurfaceMode.TintedSmooth)
                 throw new ArgumentOutOfRangeException(nameof(surface));
             Mesh = mesh;
             Tint = new Color32(tint.r, tint.g, tint.b, 255);

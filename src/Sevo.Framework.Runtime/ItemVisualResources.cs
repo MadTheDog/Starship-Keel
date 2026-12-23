@@ -23,6 +23,7 @@ namespace Sevo.Framework.Runtime
         private static ComputeBuffer? originalBuffer;
         private static ComputeBuffer? expandedBuffer;
         private static PropMeshData? tintedMaterial;
+        private static PropMeshData? smoothTintedMaterial;
         private static bool tintedSupported;
 
         internal static bool Enabled { get; private set; }
@@ -81,6 +82,7 @@ namespace Sevo.Framework.Runtime
                 Tint = visual.Tint;
                 Surface = visual.Surface;
                 if (Surface == ItemSurfaceMode.Tinted) MaterialOverride = ReadTintedMaterial();
+                else if (Surface == ItemSurfaceMode.TintedSmooth) MaterialOverride = ReadSmoothTintedMaterial();
 
                 if (Mesh.normals.Count != mesh.vertexCount || Mesh.tangents.Count != mesh.vertexCount
                     || Mesh.uv.Count != mesh.vertexCount)
@@ -142,6 +144,37 @@ namespace Sevo.Framework.Runtime
             if (row[0].materialType != WorldPropRenderType.rock)
                 throw new InvalidOperationException("The native rock tint source changed material mode to " + row[0].materialType + ".");
             tintedMaterial = row[0];
+            return row[0];
+        }
+
+        private static PropMeshData ReadSmoothTintedMaterial()
+        {
+            if (!tintedSupported) throw new InvalidOperationException("The native tinted item surface contract is unavailable.");
+            if (smoothTintedMaterial.HasValue) return smoothTintedMaterial.Value;
+            var buffer = BufferField.GetValue(null) as ComputeBuffer;
+            var shaderMaterial = AssetRepoStarSystem.Mat_WorldItem;
+            var prefabs = ItemInstanceRenderResources.PrefabDatas;
+            var donorId = (int)WorldPropCommon.WorldPropId.ingot;
+            if (buffer == null || !buffer.IsValid() || buffer.stride != Marshal.SizeOf<PropMeshData>()
+                || !prefabs.IsCreated || donorId <= 0 || donorId >= prefabs.Length
+                || shaderMaterial == null || shaderMaterial.shader == null || !shaderMaterial.shader.isSupported
+                || shaderMaterial.shader.name != "Custom/WorldItemIndirect"
+                || shaderMaterial.passCount <= (int)WorldItemShaderPass.forward)
+                throw new InvalidOperationException("The live smooth tinted world-item buffer or material is unavailable.");
+            var donor = WorldPropsResources.worldPropsIndex[donorId];
+            var render = prefabs[donorId].renderData;
+            if (donor == null || donor.Id != WorldPropCommon.WorldPropId.ingot || !render.IsValid
+                || render.pass != RenderablePass.worldItemOpaque
+                || render.clusterStart < 0 || 3L * render.clusterStart + ClusterVertices > buffer.count)
+                throw new InvalidOperationException("The native ingot tint surface no longer has a valid world-item row.");
+            var row = new PropMeshData[1];
+            buffer.GetData(row, 0, render.clusterStart * 3, 1);
+            if (row[0].materialType is WorldPropRenderType.transparent or WorldPropRenderType.grass
+                or WorldPropRenderType.foliage or WorldPropRenderType.leaf or WorldPropRenderType.leafPine
+                or WorldPropRenderType.fern or WorldPropRenderType.cutout or WorldPropRenderType.none
+                or WorldPropRenderType.cutoutParam)
+                throw new InvalidOperationException("The native ingot tint source is no longer opaque (" + row[0].materialType + ").");
+            smoothTintedMaterial = row[0];
             return row[0];
         }
 
@@ -208,7 +241,7 @@ namespace Sevo.Framework.Runtime
             {
                 __state = (__instance.color, __instance.colorSec);
                 __instance.color = style.Tint;
-                if (style.Surface == ItemSurfaceMode.Tinted) __instance.colorSec = style.Tint;
+                if (style.Surface is ItemSurfaceMode.Tinted or ItemSurfaceMode.TintedSmooth) __instance.colorSec = style.Tint;
             }
         }
 
@@ -227,6 +260,7 @@ namespace Sevo.Framework.Runtime
             originalBuffer = null;
             expandedBuffer = null;
             tintedMaterial = null;
+            smoothTintedMaterial = null;
             Tints.Clear();
         }
     }

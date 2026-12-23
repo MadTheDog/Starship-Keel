@@ -70,7 +70,9 @@ namespace Sevo.Framework.Runtime
             {
                 if (!EnumCode(module, "Game.WorldPropRenderType", "rock", 0)
                     || !EnumCode(module, "VoxelEngine.WorldItemShaderPass", "deferred", 0)
-                    || !EnumCode(module, "VoxelEngine.WorldItemShaderPass", "forward", 1))
+                    || !EnumCode(module, "VoxelEngine.WorldItemShaderPass", "forward", 1)
+                    || !EnumCode(module, "World.WorldPropCommon/WorldPropId", "ingot", 1)
+                    || Method(module, "World.WorldProp", "GetRenderablePass", true, "VoxelEngine.RenderablePass", "Game.WorldPropRenderType") == null)
                     throw new InvalidOperationException("Native tinted surface or shader pass codes changed.");
                 var render = RequireItemMethod(module, ItemDataType, "SetRenderData", false, "System.Void",
                     "VoxelEngine.EvoRenderer", "System.Single", "System.Int32", "System.Boolean");
