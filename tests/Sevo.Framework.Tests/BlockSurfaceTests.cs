@@ -98,6 +98,9 @@ internal static class BlockSurfaceTests
 
         var options=new BlockRepeatVisualOptions("section",()=>null);
         Check(options.RepeatStart==1 && options.RepeatEndOffset==0 && new FunctionalBlockOptions().RepeatVisual==null,"opt-in only");
+        Check(new FunctionalBlockOptions().PlacementGizmo==null,"placement gizmo opt-in only");
+        var gizmo=new BlockPlacementGizmoOptions(forward:true,left:true);
+        Check(gizmo.Forward && !gizmo.Up && !gizmo.Right && gizmo.Left,"placement gizmo flags");
         Reject<ArgumentException>(()=>new BlockRepeatVisualOptions("",()=>null));
         Reject<ArgumentNullException>(()=>new BlockRepeatVisualOptions("section",null!));
         Reject<ArgumentOutOfRangeException>(()=>new BlockRepeatVisualOptions("section",()=>null,0));
@@ -136,8 +139,9 @@ internal static class BlockSurfaceTests
         {
             var entry=api.Methods.Single(m=>m.Name==name && m.Parameters.Last().ParameterType.Name=="FunctionalBlockOptions");
             Check(entry.Body.Instructions.Any(x=>x.Operand is MethodReference method && method.Name=="get_RepeatVisual")
+                && entry.Body.Instructions.Any(x=>x.Operand is MethodReference method && method.Name=="get_PlacementGizmo")
                 && entry.Body.Instructions.Any(x=>x.Operand is MethodReference called && called.Name=="RegisterPrepared"
-                    && called.Parameters.Last().ParameterType.Name=="BlockRepeatVisualOptions"),name+" forwards section options");
+                    && called.Parameters.Last().ParameterType.Name=="BlockPlacementGizmoOptions"),name+" forwards section and gizmo options");
         }
         var material=runtime.GetType("Sevo.Framework.Runtime.VoxelVisualMaterial");
         Check(material.Methods.Count(m=>m.IsPublic && m.IsConstructor)==4 &&
@@ -149,13 +153,23 @@ internal static class BlockSurfaceTests
 
         var audit=ContractAudit.EvaluateBlockRepeats(module);
         Check(audit.Available,audit.Reason);
+        var visualAudit=ContractAudit.EvaluateFunctionalBlockVisuals(module);
+        Check(visualAudit.Available,visualAudit.Reason);
         var identity=module.Mvid;
         try
         {
             module.Mvid=Guid.NewGuid();
             Check(ContractAudit.EvaluateBlockRepeats(module).Available,"identity-independent");
+            Check(ContractAudit.EvaluateFunctionalBlockVisuals(module).Available,"visual gizmo audit identity-independent");
         }
         finally { module.Mvid=identity; }
+        var gizmoSetter=module.GetType("VoxelEngine.Brick").Methods.Single(m=>m.Name=="set_GizmoDisplayForward");
+        try
+        {
+            gizmoSetter.IsPublic=false;
+            Check(!ContractAudit.EvaluateFunctionalBlockVisuals(module).Available,"reject non-public placement gizmo setter");
+        }
+        finally { gizmoSetter.IsPublic=true; }
         void Mutate(Instruction instruction)
         {
             var op=instruction.OpCode;

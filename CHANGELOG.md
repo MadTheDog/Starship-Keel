@@ -6,6 +6,7 @@
 - Add optional metallic and smoothness bytes or a readable RG surface map. Existing constructors retain zero for both channels.
 - Raise ordinary and functional block meshes and their repeat sections to 16,384 input vertices and 8,192 triangles per visual. Weapon visuals keep their original limits.
 - Add fixed-size repeat sections for single-axis managed blocks. The host owns the stretched collider and a separate hidden key identifies the section. See the [functional guide](docs/KEEL-FUNCTIONAL.md) for placement, preview and compatibility limits.
+- Add optional `FunctionalBlockOptions.PlacementGizmo` (`BlockPlacementGizmoOptions`) to opt managed blocks into native placement-only directional gizmo arrows (`Forward`, `Up`, `Right`, `Left`).
 
 ## 0.2.5
 

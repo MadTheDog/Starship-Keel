@@ -90,8 +90,15 @@ namespace Sevo.Framework.Runtime
                 if (!visualAudit.Available)
                     throw new InvalidOperationException("Underlying custom mesh substitution unavailable: " + visualAudit.Reason);
 
+                foreach (var dir in new[] { "Forward", "Up", "Right", "Left" })
+                {
+                    if (Method(module, brick, "get_GizmoDisplay" + dir, false, "System.Boolean")?.IsPublic != true
+                        || Method(module, brick, "set_GizmoDisplay" + dir, false, "System.Void", "System.Boolean")?.IsPublic != true)
+                        throw new InvalidOperationException("Native Brick placement gizmo arrow properties changed.");
+                }
+
                 return new CapabilityResult(capability, true,
-                    "Native custom render meshes, compound SubShape colliders, and grid/resize overrides validated.");
+                    "Native custom render meshes, compound SubShape colliders, placement gizmos, and grid/resize overrides validated.");
             }
             catch (Exception exception)
             {

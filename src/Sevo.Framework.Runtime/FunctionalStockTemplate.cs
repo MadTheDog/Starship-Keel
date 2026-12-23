@@ -24,6 +24,7 @@ namespace Sevo.Framework.Runtime
         private readonly Brick? stockRepeat;
         private readonly CompoundColliderDefinition? compoundCollider;
         private readonly BlockGridOptions? gridOptions;
+        private readonly BlockPlacementGizmoOptions? placementGizmo;
         private PreparedAttachmentVisual? visual;
         private FunctionalStockTemplate? repeatTemplate;
         private Brick? ownedRepeat;
@@ -47,7 +48,8 @@ namespace Sevo.Framework.Runtime
         };
 
         private FunctionalStockTemplate(Brick source,ResizeMode resizeMode,object[] recipe,ContentKind kind,
-            CompoundColliderDefinition? compoundCollider=null,BlockGridOptions? gridOptions=null)
+            CompoundColliderDefinition? compoundCollider=null,BlockGridOptions? gridOptions=null,
+            BlockPlacementGizmoOptions? placementGizmo=null)
         {
             this.source=source;
             this.resizeMode=resizeMode;
@@ -55,6 +57,7 @@ namespace Sevo.Framework.Runtime
             this.kind=kind;
             this.compoundCollider=compoundCollider;
             this.gridOptions=gridOptions;
+            this.placementGizmo=placementGizmo;
             if(kind==ContentKind.AttachmentReceiver) stockRepeat=StockTemplateResources.GetStockRepeat(source);
         }
 
@@ -72,7 +75,8 @@ namespace Sevo.Framework.Runtime
         }
 
         internal static bool TryPrepare(Brick? source,ContentKind kind,out FunctionalStockTemplate? template,out string reason,
-            CompoundColliderDefinition? compoundCollider=null,BlockGridOptions? gridOptions=null)
+            CompoundColliderDefinition? compoundCollider=null,BlockGridOptions? gridOptions=null,
+            BlockPlacementGizmoOptions? placementGizmo=null)
         {
             template=null;
             if(source==null || source.brickID<0 || source.brickID>=Brick.BRICK_INDEX.Length
@@ -81,7 +85,7 @@ namespace Sevo.Framework.Runtime
                 reason="The selector did not return a registered native brick.";
                 return false;
             }
-            if((compoundCollider!=null || gridOptions!=null) && !Plugin.FunctionalBlockVisualsAvailable(out reason))
+            if((compoundCollider!=null || gridOptions!=null || placementGizmo!=null) && !Plugin.FunctionalBlockVisualsAvailable(out reason))
                 return false;
             if(gridOptions != null)
             {
@@ -134,7 +138,7 @@ namespace Sevo.Framework.Runtime
                 reason="The receiver or attachment does not match the native side-slot resize rules.";
                 return false;
             }
-            template=new FunctionalStockTemplate(source,mode,args,kind,compoundCollider,gridOptions);
+            template=new FunctionalStockTemplate(source,mode,args,kind,compoundCollider,gridOptions,placementGizmo);
             return true;
         }
 
@@ -326,6 +330,10 @@ namespace Sevo.Framework.Runtime
             brick.hasGlowPaint=source.hasGlowPaint;
             brick.defaultPaint=source.defaultPaint;
             brick.PreviewPaint=source.PreviewPaint;
+            brick.GizmoDisplayForward=placementGizmo?.Forward ?? source.GizmoDisplayForward;
+            brick.GizmoDisplayUp=placementGizmo?.Up ?? source.GizmoDisplayUp;
+            brick.GizmoDisplayRight=placementGizmo?.Right ?? source.GizmoDisplayRight;
+            brick.GizmoDisplayLeft=placementGizmo?.Left ?? source.GizmoDisplayLeft;
             if(kind==ContentKind.AttachmentReceiver) CopyReceiverRepeat(brick);
             if(blockRepeat!=null)
             {

@@ -90,7 +90,7 @@ namespace Sevo.Framework.Runtime
             if(options==null) throw new ArgumentNullException(nameof(options));
             var category=options.CodexCategory==null ? null : RequireCodexCategory(options.CodexCategory);
             RegisterPrepared(ownerId,localName,revision,displayName,selectTemplate,behaviorFactory,null,ContentKind.Functional,
-                codexCategory:category,selectBlockVisual:options.SelectVisual,compoundCollider:options.Collider,gridOptions:options.Grid,blockRepeat:options.RepeatVisual);
+                codexCategory:category,selectBlockVisual:options.SelectVisual,compoundCollider:options.Collider,gridOptions:options.Grid,blockRepeat:options.RepeatVisual,placementGizmo:options.PlacementGizmo);
         }
 
         /// <summary>
@@ -102,7 +102,7 @@ namespace Sevo.Framework.Runtime
         {
             var category=options?.CodexCategory==null ? null : RequireCodexCategory(options.CodexCategory);
             RegisterPrepared(ownerId,localName,revision,displayName,selectTemplate,null,null,ContentKind.PreparedBlock,
-                codexCategory:category,selectBlockVisual:options?.SelectVisual,compoundCollider:options?.Collider,gridOptions:options?.Grid,blockRepeat:options?.RepeatVisual);
+                codexCategory:category,selectBlockVisual:options?.SelectVisual,compoundCollider:options?.Collider,gridOptions:options?.Grid,blockRepeat:options?.RepeatVisual,placementGizmo:options?.PlacementGizmo);
         }
 
         /// <summary>Declares a functional receiver using a stock side-slot layout and an explicit set of compatible content keys.</summary>
@@ -195,7 +195,8 @@ namespace Sevo.Framework.Runtime
             IReadOnlyCollection<string>? compatibleAttachmentKeys,ContentKind kind,Func<WeaponAttachmentVisual?>? selectVisual=null,
             string? repeatLocalName=null,Func<WeaponAttachmentVisual?>? selectRepeatVisual=null,bool modularSections=false,
             string? codexCategory=null,Func<BlockVisualDefinition?>? selectBlockVisual=null,
-            CompoundColliderDefinition? compoundCollider=null,BlockGridOptions? gridOptions=null,BlockRepeatVisualOptions? blockRepeat=null)
+            CompoundColliderDefinition? compoundCollider=null,BlockGridOptions? gridOptions=null,BlockRepeatVisualOptions? blockRepeat=null,
+            BlockPlacementGizmoOptions? placementGizmo=null)
         {
             if (string.IsNullOrWhiteSpace(displayName)) throw new ArgumentException("A display name is required.",nameof(displayName));
             if (selectTemplate==null) throw new ArgumentNullException(nameof(selectTemplate));
@@ -219,7 +220,7 @@ namespace Sevo.Framework.Runtime
                 return prepared.Create(id,displayName,binding,tab);
             },()=>
             {
-                if(!FunctionalStockTemplate.TryPrepare(selectTemplate(),kind,out template,out var reason,compoundCollider,gridOptions)) return reason;
+                if(!FunctionalStockTemplate.TryPrepare(selectTemplate(),kind,out template,out var reason,compoundCollider,gridOptions,placementGizmo)) return reason;
                 if(blockRepeat!=null && !template!.TryPrepareBlockRepeat(ownedRepeat!.Key,blockRepeat,out reason)) return reason;
                 if(blockRepeat==null && ownedRepeat!=null && !template!.TryPrepareRepeat(ownedRepeat.Key,selectRepeatVisual!,modularSections,out reason)) return reason;
                 if(selectVisual!=null && (!modularSections || template!.UsesModularSections)) template!.PrepareVisual(key,selectVisual);

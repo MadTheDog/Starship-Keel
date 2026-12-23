@@ -286,7 +286,24 @@ namespace Sevo.Framework.Runtime
         public int RepeatEndOffset { get; }
     }
 
-    /// <summary>Optional visual, compound collider, grid/resize, and Codex category settings for managed blocks.</summary>
+    /// <summary>Native placement-only directional gizmo arrows shown while placing a block.</summary>
+    public sealed class BlockPlacementGizmoOptions
+    {
+        public BlockPlacementGizmoOptions(bool forward = false, bool up = false, bool right = false, bool left = false)
+        {
+            Forward = forward;
+            Up = up;
+            Right = right;
+            Left = left;
+        }
+
+        public bool Forward { get; }
+        public bool Up { get; }
+        public bool Right { get; }
+        public bool Left { get; }
+    }
+
+    /// <summary>Optional visual, compound collider, grid/resize, placement gizmo, and Codex category settings for managed blocks.</summary>
     public sealed class FunctionalBlockOptions
     {
         public string? CodexCategory { get; set; }
@@ -294,5 +311,6 @@ namespace Sevo.Framework.Runtime
         public CompoundColliderDefinition? Collider { get; set; }
         public BlockGridOptions? Grid { get; set; }
         public BlockRepeatVisualOptions? RepeatVisual { get; set; }
+        public BlockPlacementGizmoOptions? PlacementGizmo { get; set; }
     }
 }
