@@ -1,5 +1,11 @@
 # Starship Keel changelog
 
+## 0.2.8
+
+- `BlockInspectionService`: strip missing `<sprite=-1>` tokens and ensure newline separation before `Status:` / `<size=...>` lines in `UI_BrickGizmoDisplay.SetText`; add reusable `GetLinkedTargets(ICommand)` and `GetLinkedSources(ICommand)` Link Tool traversal helpers.
+- `FunctionalBlock`: permit functional-to-functional Link Tool connections when `PhysicalWiringService` is available so controllers and smart blocks can wire directly into one another.
+- `InteractiveDisplayService`: fix viewer-facing quad winding/orientation (`LookRotation(-worldNormal, up)` + `Vector3.back * 0.008f` + `[0, 3, 2, 0, 2, 1]`), use `Sprites/Default` as primary unlit shader, unbind removed auto-resolved displays cleanly, scale canvas resolution (`480x270` on wide/multi-block screens), and extend bitmap font symbols.
+
 ## 0.2.7
 
 - Add `BlockInspectionService`, `BlockInspectionReport`, `IBlockInspectionProvider`, and `IBlockDeviceFieldProvider` with per-feature `blockInspection` audit so both Keel functional blocks (`Command.GetGizmo`) and native/command blocks (`RegisterInspector` via `UI_BrickGizmoDisplay` / `ActionLink`) can publish Link Tool telemetry, metrics, checklists, and device fields.

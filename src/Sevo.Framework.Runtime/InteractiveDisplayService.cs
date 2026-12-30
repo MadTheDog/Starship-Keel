@@ -27,6 +27,7 @@ namespace Sevo.Framework.Runtime
             internal readonly IInteractiveDisplayProvider Provider;
             internal readonly string DisplayKey;
             internal readonly InteractiveDisplayCanvas Canvas;
+            internal readonly bool AutoResolved;
             internal GameObject? QuadObject;
             internal Mesh? QuadMesh;
             internal Texture2D? Texture;
@@ -40,12 +41,13 @@ namespace Sevo.Framework.Runtime
             internal bool Dirty = true;
             internal string? HoveredButton;
 
-            internal DisplayBinding(CommandDisplay block, IInteractiveDisplayProvider provider, string displayKey, int width, int height)
+            internal DisplayBinding(CommandDisplay block, IInteractiveDisplayProvider provider, string displayKey, int width, int height, bool autoResolved = false)
             {
                 Block = block;
                 Provider = provider;
                 DisplayKey = displayKey;
                 Canvas = new InteractiveDisplayCanvas(width, height);
+                AutoResolved = autoResolved;
             }
 
             internal void Dispose()
@@ -286,8 +288,24 @@ namespace Sevo.Framework.Runtime
                             if (!LiveDisplays.TryGetValue(cd, out var existing) || !ReferenceEquals(existing.Provider, found))
                             {
                                 existing?.Dispose();
-                                LiveDisplays[cd] = new DisplayBinding(cd, found, key, 320, 180);
+                                int w = 320, h = 180;
+                                try
+                                {
+                                    if (TryFindDisplayQuad(cd.brickCoord.brickData, out var c00, out var c10, out var c01, out _))
+                                    {
+                                        float quadW = (c10 - c00).magnitude;
+                                        float quadH = (c01 - c00).magnitude;
+                                        if (quadW > 1.8f || quadH > 1.4f) { w = 480; h = 270; }
+                                    }
+                                }
+                                catch { }
+                                LiveDisplays[cd] = new DisplayBinding(cd, found, key, w, h, autoResolved: true);
                             }
+                        }
+                        else if (LiveDisplays.TryGetValue(cd, out var existing) && existing.AutoResolved)
+                        {
+                            LiveDisplays.Remove(cd);
+                            existing.Dispose();
                         }
                     }
                 }
@@ -391,8 +409,9 @@ namespace Sevo.Framework.Runtime
             {
                 var mat = b.Block.brickCoord.TransformData.localToWorldMatrix;
                 b.QuadObject.transform.position = mat.MultiplyPoint3x4(b.C00);
+                // Local -Z faces outward along +worldNormal so viewer sees unmirrored front-face UI.
                 b.QuadObject.transform.rotation = Quaternion.LookRotation(
-                    mat.MultiplyVector(b.Normal),
+                    -mat.MultiplyVector(b.Normal),
                     mat.MultiplyVector(b.C01 - b.C00));
                 return;
             }
@@ -414,8 +433,8 @@ namespace Sevo.Framework.Runtime
                     filterMode = FilterMode.Point,
                     wrapMode = TextureWrapMode.Clamp
                 };
-                Shader? sh = Shader.Find("Unlit/Texture") ?? Shader.Find("Sprites/Default") ?? Shader.Find("Standard");
-                b.Material = new Material(sh) { hideFlags = HideFlags.HideAndDontSave, mainTexture = b.Texture };
+                Shader? sh = Shader.Find("Sprites/Default") ?? Shader.Find("Unlit/Texture") ?? Shader.Find("Standard");
+                b.Material = new Material(sh) { hideFlags = HideFlags.HideAndDontSave, mainTexture = b.Texture, color = Color.white };
                 mr.sharedMaterial = b.Material;
                 mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 mr.receiveShadows = false;
@@ -423,8 +442,8 @@ namespace Sevo.Framework.Runtime
 
             float w = (b.C10 - b.C00).magnitude;
             float h = (b.C01 - b.C00).magnitude;
-            // Offset 6 mm outward along face normal to eliminate Z-fighting with the stock holo face.
-            Vector3 offset = Vector3.forward * 0.006f;
+            // Offset 8 mm outward along -Z_local (= +worldNormal) to eliminate Z-fighting with the stock holo face.
+            Vector3 offset = Vector3.back * 0.008f;
             b.QuadMesh!.Clear();
             b.QuadMesh.vertices = new[]
             {
@@ -440,7 +459,7 @@ namespace Sevo.Framework.Runtime
                 new Vector2(1f, 1f),
                 new Vector2(0f, 1f)
             };
-            b.QuadMesh.triangles = new[] { 0, 2, 1, 0, 3, 2 };
+            b.QuadMesh.triangles = BuildFrontFacingQuadTriangles();
             b.QuadMesh.RecalculateNormals();
             b.QuadMesh.RecalculateBounds();
             b.Dirty = true;
@@ -448,9 +467,11 @@ namespace Sevo.Framework.Runtime
             var m = b.Block.brickCoord.TransformData.localToWorldMatrix;
             b.QuadObject.transform.position = m.MultiplyPoint3x4(b.C00);
             b.QuadObject.transform.rotation = Quaternion.LookRotation(
-                m.MultiplyVector(b.Normal),
+                -m.MultiplyVector(b.Normal),
                 m.MultiplyVector(b.C01 - b.C00));
         }
+
+        internal static int[] BuildFrontFacingQuadTriangles() => new[] { 0, 3, 2, 0, 2, 1 };
 
         private static void UploadTexture(DisplayBinding b)
         {
@@ -480,18 +501,19 @@ namespace Sevo.Framework.Runtime
             }
             Vector3 fwd = b.Quaternion * Vector3.forward;
             Vector3 up = b.Quaternion * Vector3.up;
-            Vector3 right = b.Quaternion * Vector3.right;
             Vector3 center = (min + max) * 0.5f;
             Vector3 half = (max - min) * 0.5f;
-            float rx = Mathf.Abs(Vector3.Dot(right, half));
+            Vector3 screenRight = Vector3.Cross(fwd, up).normalized;
+            float rx = Mathf.Abs(Vector3.Dot(screenRight, half));
             float ry = Mathf.Abs(Vector3.Dot(up, half));
             float rz = Mathf.Abs(Vector3.Dot(fwd, half));
 
             Vector3 faceCenter = center + fwd * rz;
             normal = fwd.normalized;
-            c00 = faceCenter - right * (rx * 0.92f) - up * (ry * 0.92f);
-            c10 = faceCenter + right * (rx * 0.92f) - up * (ry * 0.92f);
-            c01 = faceCenter - right * (rx * 0.92f) + up * (ry * 0.92f);
+            // c00 = viewer bottom-left, c10 = viewer bottom-right, c01 = viewer top-left.
+            c00 = faceCenter - screenRight * (rx * 0.92f) - up * (ry * 0.92f);
+            c10 = faceCenter + screenRight * (rx * 0.92f) - up * (ry * 0.92f);
+            c01 = faceCenter - screenRight * (rx * 0.92f) + up * (ry * 0.92f);
             return true;
         }
 
@@ -692,6 +714,12 @@ namespace Sevo.Framework.Runtime
             ['<'] = new byte[] { 2, 4, 8, 16, 8, 4, 2 },
             ['='] = new byte[] { 0, 0, 31, 0, 31, 0, 0 },
             ['_'] = new byte[] { 0, 0, 0, 0, 0, 0, 31 },
+            ['*'] = new byte[] { 0, 21, 14, 31, 14, 21, 0 },
+            ['#'] = new byte[] { 10, 10, 31, 10, 31, 10, 10 },
+            ['|'] = new byte[] { 4, 4, 4, 4, 4, 4, 4 },
+            [';'] = new byte[] { 0, 4, 4, 0, 4, 4, 8 },
+            ['\''] = new byte[] { 4, 4, 8, 0, 0, 0, 0 },
+            ['~'] = new byte[] { 0, 0, 8, 21, 2, 0, 0 },
         };
     }
 }

@@ -262,7 +262,7 @@ namespace Sevo.Framework.Runtime
             var t = predecessor.GetType();
             if (t == typeof(CommandSwitch) || FunctionalEventGate.IsSource(predecessor))
                 return true;
-            if (PhysicalWiringService.IsAvailable && (t == typeof(CommandButton) || t == typeof(CommandManualController)))
+            if (PhysicalWiringService.IsAvailable && (t == typeof(CommandButton) || t == typeof(CommandManualController) || predecessor is IFunctionalCommand))
                 return true;
             return false;
         }

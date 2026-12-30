@@ -99,6 +99,78 @@ namespace Sevo.Framework.Runtime
             return fc.FunctionalState.TryWriteDeviceField(fieldName, value);
         }
 
+        /// <summary>Returns all live commands targeted by <paramref name="source"/> via Link Tool.</summary>
+        public static IReadOnlyList<ICommand> GetLinkedTargets(ICommand? source)
+        {
+            if (source is not Command cmd || cmd.IsRemoved || cmd.targets.Count == 0)
+                return Array.Empty<ICommand>();
+            var list = new List<ICommand>(cmd.targets.Count);
+            foreach (var link in cmd.targets.Items)
+            {
+                if (link.Command is Command target && !target.IsRemoved)
+                    list.Add(target);
+            }
+            return list;
+        }
+
+        /// <summary>Returns all live commands whose outgoing Link Tool targets include <paramref name="target"/>.</summary>
+        public static IReadOnlyList<ICommand> GetLinkedSources(ICommand? target)
+        {
+            if (target == null) return Array.Empty<ICommand>();
+            var datas = CommandManager.commands.Datas;
+            if (datas == null || datas.Count == 0) return Array.Empty<ICommand>();
+            var list = new List<ICommand>(4);
+            for (int i = 0; i < datas.Count; i++)
+            {
+                if (datas[i] is not Command cmd || cmd.IsRemoved || cmd.targets.Count == 0) continue;
+                foreach (var link in cmd.targets.Items)
+                {
+                    if (ReferenceEquals(link.Command, target))
+                    {
+                        list.Add(cmd);
+                        break;
+                    }
+                }
+            }
+            return list;
+        }
+
+        /// <summary>
+        /// Cleans missing custom-brick sprite tags (&lt;sprite=-1&gt;) and ensures a newline before Status: lines.
+        /// </summary>
+        public static void SanitizeGizmoText(StringBuilder sb)
+        {
+            if (sb == null || sb.Length == 0) return;
+            string s = sb.ToString();
+            bool changed = false;
+            if (s.IndexOf("<sprite=-1>", StringComparison.Ordinal) >= 0)
+            {
+                s = s.Replace(" <sprite=-1>", "").Replace("<sprite=-1>", "");
+                changed = true;
+            }
+            int statusIdx = s.IndexOf("Status:", StringComparison.Ordinal);
+            if (statusIdx > 0 && s[statusIdx - 1] != '\n' && s[statusIdx - 1] != '>')
+            {
+                s = s.Substring(0, statusIdx) + "\n" + s.Substring(statusIdx);
+                changed = true;
+            }
+            else if (statusIdx > 0 && s[statusIdx - 1] == '>')
+            {
+                // Ensure newline precedes <size=80%>Status: if glued to the brick header line.
+                int openTag = s.LastIndexOf("<size=", statusIdx, StringComparison.Ordinal);
+                if (openTag > 0 && s[openTag - 1] != '\n')
+                {
+                    s = s.Substring(0, openTag) + "\n" + s.Substring(openTag);
+                    changed = true;
+                }
+            }
+            if (changed)
+            {
+                sb.Clear();
+                sb.Append(s.TrimEnd(' '));
+            }
+        }
+
         internal static void Install(Harmony harmony, Action<string> warn)
         {
             warnLog = warn;
@@ -132,6 +204,13 @@ namespace Sevo.Framework.Runtime
         private static void BeforeSetText(UI_BrickGizmoDisplay __instance)
         {
             if (!enabled || gizmoDisplayableField == null || gizmoSbField == null) return;
+            try
+            {
+                var preSb = gizmoSbField.GetValue(__instance) as StringBuilder;
+                if (preSb != null) SanitizeGizmoText(preSb);
+            }
+            catch { }
+
             RegisteredInspector[] snapshot;
             lock (Gate)
             {
@@ -173,11 +252,13 @@ namespace Sevo.Framework.Runtime
                 if (!ScratchReport.HasContent) return;
                 var sb = gizmoSbField.GetValue(__instance) as StringBuilder;
                 if (sb == null) return;
+                SanitizeGizmoText(sb);
                 if (sb.Length > 0 && sb[sb.Length - 1] != '\n')
                     sb.Append('\n');
                 sb.Append("<size=80%>");
                 sb.Append(ScratchReport.BuildText());
                 sb.Append("</size>");
+                SanitizeGizmoText(sb);
             }
             catch
             {

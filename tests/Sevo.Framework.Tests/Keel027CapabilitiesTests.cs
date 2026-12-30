@@ -102,7 +102,18 @@ internal static class Keel027CapabilitiesTests
         AssertTrue(canvas.Pixels.Any(p => p.r == 255 && p.g == 255 && p.b == 255), "Text pixel should be rendered.");
         checks += 4;
 
-        Console.WriteLine($"Keel 0.2.7 capabilities tests passed ({checks} checks).");
+        // 5. Keel 0.2.8 gizmo sanitization & front-facing quad winding checks
+        var sb = new System.Text.StringBuilder("Ore Mill <sprite=-1><size=80%>Status: RUNNING</size>");
+        BlockInspectionService.SanitizeGizmoText(sb);
+        string cleaned = sb.ToString();
+        AssertTrue(!cleaned.Contains("<sprite=-1>") && cleaned.Contains("\n<size=80%>Status: RUNNING"),
+            "SanitizeGizmoText failed: " + cleaned);
+        var tris = InteractiveDisplayService.BuildFrontFacingQuadTriangles();
+        AssertTrue(tris.Length == 6 && tris[0] == 0 && tris[1] == 3 && tris[2] == 2 && tris[3] == 0 && tris[4] == 2 && tris[5] == 1,
+            "Front-facing quad winding mismatch.");
+        checks += 2;
+
+        Console.WriteLine($"Keel 0.2.7/0.2.8 capabilities tests passed ({checks} checks).");
         return checks;
     }
 
