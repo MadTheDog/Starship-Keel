@@ -295,7 +295,7 @@ namespace Sevo.Framework.Runtime
                                     {
                                         float quadW = (c10 - c00).magnitude;
                                         float quadH = (c01 - c00).magnitude;
-                                        if (quadW > 1.8f || quadH > 1.4f) { w = 480; h = 270; }
+                                        if (quadW > 1.2f || quadH > 1.0f) { w = 480; h = 270; }
                                     }
                                 }
                                 catch { }
@@ -489,36 +489,58 @@ namespace Sevo.Framework.Runtime
             if (vm == null || vm.meshBuffer == null || vm.meshBuffer.vertices.Count == 0 || vm.meshBuffer.triangles.Count < 3)
                 return false;
 
-            // Compute placed mesh bounds facing forward in brick-local space, then lift into ship space.
-            Vector3 min = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
-            Vector3 max = new Vector3(float.MinValue, float.MinValue, float.MinValue);
+            // Compute resized mesh bounds in brick-local space BEFORE applying b.Quaternion so we detect the thinnest axis accurately.
+            Vector3 localMin = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
+            Vector3 localMax = new Vector3(float.MinValue, float.MinValue, float.MinValue);
             var verts = vm.meshBuffer.vertices;
             for (int i = 0; i < verts.Count; i++)
             {
-                Vector3 p = Placed(b, verts[i]);
-                min = Vector3.Min(min, p);
-                max = Vector3.Max(max, p);
+                Vector3 lv = ResizedLocal(b, verts[i]);
+                localMin = Vector3.Min(localMin, lv);
+                localMax = Vector3.Max(localMax, lv);
             }
-            Vector3 fwd = b.Quaternion * Vector3.forward;
-            Vector3 up = b.Quaternion * Vector3.up;
-            Vector3 center = (min + max) * 0.5f;
-            Vector3 half = (max - min) * 0.5f;
-            Vector3 screenRight = Vector3.Cross(fwd, up).normalized;
-            float rx = Mathf.Abs(Vector3.Dot(screenRight, half));
-            float ry = Mathf.Abs(Vector3.Dot(up, half));
-            float rz = Mathf.Abs(Vector3.Dot(fwd, half));
+            Vector3 localCenter = (localMin + localMax) * 0.5f;
+            Vector3 localSize = localMax - localMin;
+            Vector3 localHalf = localSize * 0.5f;
 
-            Vector3 faceCenter = center + fwd * rz;
-            normal = fwd.normalized;
+            Vector3 localNormal;
+            Vector3 localUp;
+            if (localSize.y <= localSize.x && localSize.y <= localSize.z)
+            {
+                // Horizontal/rotated flat panel (e.g. SCREEN_FLAT).
+                localNormal = Vector3.up;
+                localUp = Vector3.forward;
+            }
+            else if (localSize.x <= localSize.y && localSize.x <= localSize.z)
+            {
+                localNormal = Vector3.right;
+                localUp = Vector3.up;
+            }
+            else
+            {
+                // Upright wall monitor (e.g. SCREEN_LARGE / SCREEN_MEDIUM).
+                localNormal = Vector3.forward;
+                localUp = Vector3.up;
+            }
+
+            normal = (b.Quaternion * localNormal).normalized;
+            Vector3 up = (b.Quaternion * localUp).normalized;
+            Vector3 screenRight = Vector3.Cross(normal, up).normalized;
+            Vector3 localScreenRight = Vector3.Cross(localNormal, localUp).normalized;
+
+            float halfW = Mathf.Abs(Vector3.Dot(localScreenRight, localHalf));
+            float halfH = Mathf.Abs(Vector3.Dot(localUp, localHalf));
+            Vector3 faceCenter = b.Position + b.Quaternion * (localCenter + Vector3.Scale(localNormal, localHalf));
+
             // c00 = viewer bottom-left, c10 = viewer bottom-right, c01 = viewer top-left.
-            c00 = faceCenter - screenRight * (rx * 0.92f) - up * (ry * 0.92f);
-            c10 = faceCenter + screenRight * (rx * 0.92f) - up * (ry * 0.92f);
-            c01 = faceCenter - screenRight * (rx * 0.92f) + up * (ry * 0.92f);
+            c00 = faceCenter - screenRight * (halfW * 0.94f) - up * (halfH * 0.94f);
+            c10 = faceCenter + screenRight * (halfW * 0.94f) - up * (halfH * 0.94f);
+            c01 = faceCenter - screenRight * (halfW * 0.94f) + up * (halfH * 0.94f);
             return true;
         }
 
         // Adapted from EvoCore Monitors.cs Placed() (MIT License).
-        private static Vector3 Placed(BrickInstanceData b, Vector3 v)
+        private static Vector3 ResizedLocal(BrickInstanceData b, Vector3 v)
         {
             var mesh = b.Brick.VoxelMesh;
             var mode = mesh.ResizeMode.linkMode;
@@ -538,7 +560,7 @@ namespace Sevo.Framework.Runtime
             {
                 v = mesh.ResizePoint(b.Scale, v);
             }
-            return b.Position + b.Quaternion * (b.GridSize * v);
+            return b.GridSize * v;
         }
     }
 

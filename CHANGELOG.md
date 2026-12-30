@@ -1,5 +1,9 @@
 # Starship Keel changelog
 
+## 0.2.9
+
+- `InteractiveDisplayService`: detect the thinnest brick-local axis of the resized `CommandDisplay` mesh (`+Y` for horizontal/rotated `SCREEN_FLAT` panels, `+X` for X-thin panels, `+Z` for upright wall monitors like `SCREEN_LARGE` / `SCREEN_MEDIUM`) so linked interactive touchscreens map cleanly onto every native display shape. Select `480x270` canvas resolution for panels wider than `1.2 m` or taller than `1.0 m`.
+
 ## 0.2.8
 
 - `BlockInspectionService`: strip missing `<sprite=-1>` tokens and ensure newline separation before `Status:` / `<size=...>` lines in `UI_BrickGizmoDisplay.SetText`; add reusable `GetLinkedTargets(ICommand)` and `GetLinkedSources(ICommand)` Link Tool traversal helpers.
