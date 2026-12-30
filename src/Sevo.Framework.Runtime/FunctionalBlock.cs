@@ -37,6 +37,18 @@ namespace Sevo.Framework.Runtime
             return false;
         }
 
+        /// <summary>Gets the native storage container ID when this functional block opted into <see cref="FunctionalBlockOptions.NativeStorageType"/>.</summary>
+        public bool TryGetStorageId(out int storageId)
+        {
+            if (state?.CanRun == true && state.StorageId > 0)
+            {
+                storageId = state.StorageId;
+                return true;
+            }
+            storageId = 0;
+            return false;
+        }
+
         /// <summary>Reads the current native weapon side slots for this placement on the game thread.</summary>
         public IReadOnlyList<WeaponAttachmentSlot> GetWeaponAttachmentSlots() =>
             state?.GetAttachmentSlots() ?? Array.Empty<WeaponAttachmentSlot>();
@@ -51,7 +63,9 @@ namespace Sevo.Framework.Runtime
         public FunctionalBinding(string key, int id, Func<FunctionalBlockContext, FunctionalBlockBehavior> factory,
             IReadOnlyCollection<string>? compatibleAttachmentKeys = null,
             bool allowMultipleInputs = false,
-            bool allowManualActivation = false)
+            bool allowManualActivation = false,
+            ItemStorageType? nativeStorageType = null,
+            float nativeStorageCapacity = 4000f)
         {
             Key = key;
             Id = id;
@@ -59,6 +73,8 @@ namespace Sevo.Framework.Runtime
             CompatibleAttachmentKeys = compatibleAttachmentKeys;
             AllowMultipleInputs = allowMultipleInputs;
             AllowManualActivation = allowManualActivation;
+            NativeStorageType = nativeStorageType;
+            NativeStorageCapacity = nativeStorageCapacity > 0f ? nativeStorageCapacity : 4000f;
         }
 
         public string Key { get; }
@@ -67,6 +83,8 @@ namespace Sevo.Framework.Runtime
         public IReadOnlyCollection<string>? CompatibleAttachmentKeys { get; }
         public bool AllowMultipleInputs { get; }
         public bool AllowManualActivation { get; }
+        public ItemStorageType? NativeStorageType { get; }
+        public float NativeStorageCapacity { get; }
     }
 
     internal interface IFunctionalCommand
@@ -204,13 +222,13 @@ namespace Sevo.Framework.Runtime
 
         public override void OnDestroy(BrickUnspawnMode mode)
         {
-            try { FunctionalState.Stop(); }
+            try { FunctionalState.Stop(mode); }
             finally { base.OnDestroy(mode); }
         }
 
         public override void ReleaseResources()
         {
-            try { FunctionalState.Stop(); }
+            try { FunctionalState.Stop(BrickUnspawnMode.global); }
             finally { base.ReleaseResources(); }
         }
 
@@ -231,6 +249,9 @@ namespace Sevo.Framework.Runtime
         private FunctionalBlockLifetime<FunctionalBlockContext>? lifetime;
         private bool fromLoad;
         private bool gateWaitingForLow;
+        private int storageId;
+        private ItemStorageType storageType;
+        private bool storageRegisteredWithConnections;
 
         internal FunctionalCommandState(Command command, Func<IReadOnlyList<WeaponAttachmentSlot>>? attachmentSlots = null)
         {
@@ -240,6 +261,7 @@ namespace Sevo.Framework.Runtime
 
         internal Command Command { get; }
         internal FunctionalBinding? Binding { get; private set; }
+        internal int StorageId => storageId;
         internal static bool IsSolo => PlayerState.sessionMode == PlayerState.SessionMode.solo;
 
         internal bool CanRun
@@ -275,12 +297,43 @@ namespace Sevo.Framework.Runtime
             fromLoad = onLoad;
             gateWaitingForLow = onLoad;
             activeSustainedSources.Clear();
+            if (binding.NativeStorageType is { } st && st != ItemStorageType.none)
+            {
+                try
+                {
+                    var coord = Command.brickCoord;
+                    if (coord.entity != null && coord.entity.Parent != null)
+                    {
+                        storageType = st;
+                        storageId = StorageResources.RegisterStorageData(new StorageContainerData
+                        {
+                            maximumVolume = binding.NativeStorageCapacity,
+                            transferMode = TransferMode.store,
+                            type = st,
+                            brickInstanceId = coord.brickData.instanceId,
+                            childrenEntityId = coord.entity.ChildrenID,
+                            parentEntityId = coord.entity.Parent.IndexID
+                        }, onLoad);
+                    }
+                }
+                catch
+                {
+                    storageId = 0;
+                    storageType = ItemStorageType.none;
+                }
+            }
         }
 
         internal void Start()
         {
             var definition = Binding;
             if (lifetime != null || definition == null || !CanRun) return;
+            if (storageId > 0 && !storageRegisteredWithConnections && storageType != ItemStorageType.none)
+            {
+                storageRegisteredWithConnections = true;
+                try { StorageConnectionLogic.OnBrickAdded(storageId, Command.brickCoord, storageType, fromLoad); }
+                catch { }
+            }
             var placement = new FunctionalBlockContext(this, definition);
             context = placement;
             var created = new FunctionalBlockLifetime<FunctionalBlockContext>(placement, definition.Factory, exception =>
@@ -395,10 +448,19 @@ namespace Sevo.Framework.Runtime
             lifetime.NotifyManualActivate(localHit.x, localHit.y, localHit.z);
         }
 
-        internal void Stop()
+        internal void Stop(BrickUnspawnMode unspawnMode = BrickUnspawnMode.global)
         {
             LogicOutputProvider.Reset(Command);
             activeSustainedSources.Clear();
+            if (storageId > 0)
+            {
+                int sid = storageId;
+                storageId = 0;
+                storageType = ItemStorageType.none;
+                storageRegisteredWithConnections = false;
+                try { StorageConnectionLogic.OnBrickRemoved(sid, Command.brickCoord, unspawnMode); }
+                catch { }
+            }
             var existing = lifetime;
             lifetime = null;
             Binding = null;

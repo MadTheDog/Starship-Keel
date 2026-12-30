@@ -316,5 +316,9 @@ namespace Sevo.Framework.Runtime
         public bool AllowMultipleInputs { get; set; }
         /// <summary>When true, allows direct manual activation ([E]/[F]) and invokes FunctionalBlockBehavior.OnManualActivate with local hit coordinates.</summary>
         public bool AllowManualActivation { get; set; }
+        /// <summary>Optional native <see cref="ItemStorageType"/> that enables physical conveyor tube / pipe attachment on any flat surface of this block.</summary>
+        public ItemStorageType? NativeStorageType { get; set; }
+        /// <summary>Volume capacity registered for <see cref="NativeStorageType"/> when set (defaults to 4000).</summary>
+        public float NativeStorageCapacity { get; set; } = 4000f;
     }
 }

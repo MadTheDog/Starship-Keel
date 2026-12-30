@@ -290,9 +290,34 @@ namespace Sevo.Framework.Runtime
         private Brick CreateReceiver(int id,string displayName,FunctionalBinding binding,CodexTab tab)
             => CreateCommand<WeaponAttachmentReceiverCommand>(id,displayName,binding,tab);
 
+        private sealed class StorageCommandBrick<T> : CommandBrick<T> where T : Command, new()
+        {
+            private readonly ItemStorageType storageType;
+
+            public StorageCommandBrick(int id, string name, string nameMesh, ResizeMode resizeMode, object[] args, ItemStorageType storageType)
+                : base(id, name, nameMesh, resizeMode, args)
+            {
+                this.storageType = storageType;
+            }
+
+            public override int GetItemStorageId(VoxelEntity entity, int instanceId)
+            {
+                if (entity?.Bricks == null || instanceId < 0 || instanceId >= entity.Bricks.brickIds.Length)
+                    return 0;
+                int commandId = entity.Bricks.brickIds[instanceId].commandId;
+                return commandId > 0 && CommandManager.GetCommand(commandId) is IFunctionalCommand functional
+                    ? functional.FunctionalState.StorageId
+                    : 0;
+            }
+
+            public override ItemStorageType GetItemStorageType(VoxelEntity entity, int instanceId) => storageType;
+        }
+
         private Brick CreateCommand<T>(int id,string displayName,FunctionalBinding binding,CodexTab tab) where T : Command,new()
         {
-            var brick=new CommandBrick<T>(id,displayName,source.nameMesh,resizeMode,recipe);
+            CommandBrick<T> brick = binding.NativeStorageType is { } storageType
+                ? new StorageCommandBrick<T>(id,displayName,source.nameMesh,resizeMode,recipe,storageType)
+                : new CommandBrick<T>(id,displayName,source.nameMesh,resizeMode,recipe);
             brick.SetCommandArgs(new object[]{binding});
             brick.Tab(tab,false);
             return Complete(brick);

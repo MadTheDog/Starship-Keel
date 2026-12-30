@@ -1,5 +1,9 @@
 # Starship Keel changelog
 
+## 0.2.11
+
+- `FunctionalBlockOptions` / `FunctionalBlockContext`: add opt-in `NativeStorageType` (`ItemStorageType?`) and `NativeStorageCapacity` (`float`, default `4000f`) on `FunctionalBlockOptions` plus `FunctionalBlockContext.TryGetStorageId(out int storageId)`. Managed functional blocks that opt in instantiate a `StorageCommandBrick<T>` subclass exposing `GetItemStorageId`/`GetItemStorageType`, allocate a native `StorageContainerData`, and register/unregister with `StorageConnectionLogic.OnBrickAdded`/`OnBrickRemoved` so stock and modded conveyor tubes physically connect to any flat surface of the block with native flanges and connection lights.
+
 ## 0.2.10
 
 - `ItemVisualDefinition` / `ItemVisualResources`: add `ItemSurfaceMode.CustomMaterials`, `ItemVisualMaterial` (solid color or readable 256x256 albedo texture, optional tint multiplier, metallic, smoothness, emission, alpha-masked emission, and optional normal map defaulting to a flat tangent-space normal), and `ContractAudit.EvaluateCustomItemMaterials`. Expands `WORLD_PROPS_DIFFUSE_TEX`, `WORLD_PROPS_NORMAL_TEX`, and `WORLD_PROPS_SPECULAR_TEX` once per session using `Graphics.CopyTexture` with material deduplication and applies a shared flat normal slice to `TintedSmooth` items so stock ingot normal maps no longer distort custom item meshes.
