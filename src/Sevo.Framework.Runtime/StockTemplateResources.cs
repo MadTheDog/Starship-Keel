@@ -217,14 +217,15 @@ namespace Sevo.Framework.Runtime
                 || resizeModeField?.GetValue(brick) is not ResizeMode resizeMode)
                 return null;
             bool isCustomConnector = StorageConnectorRegistration.MatchesCustomConnector(brick, template, resizeMode);
+            bool customCollider = isCustomConnector && StorageConnectorRegistration.UsesCustomCollider(brick);
             if ((!isCustomConnector && !allowCustomGeometry && !resizeMode.Equals(template.VoxelMesh.ResizeMode))
                 || (!isCustomConnector && allowCustomGeometry && !FunctionalStockTemplate.MatchesDeclaredGeometry(brick,template,resizeMode))
                 || !string.Equals(brick.nameMesh, template.nameMesh, StringComparison.Ordinal)
                 || (!allowCustomGeometry && brick.SubShapes != null) || brick.IsDecal || brick.IsCollisionOff != SelectablePassThrough.IsOwned(brick)
-                || brick.colliderShape != (FunctionalStockTemplate.ColliderFor(brick)?.RootShape(template.colliderShape) ?? (isCustomConnector ? Manager.ColliderShapeCommon.Shape.box : template.colliderShape))
+                || brick.colliderShape != (FunctionalStockTemplate.ColliderFor(brick)?.RootShape(template.colliderShape) ?? (customCollider ? Manager.ColliderShapeCommon.Shape.box : template.colliderShape))
                 || brick.isRepeatBrick!=(template.isRepeatBrick || repeatUse==StockRepeatUse.BlockSection)
                 || brick.hasRepeatBrick!=(template.hasRepeatBrick || repeatUse==StockRepeatUse.BlockHost) || brick.childrenBrickID != 0
-                || (!isCustomConnector && !allowCustomGeometry && (!brick.boundsOverride.Equals(template.boundsOverride) || !brick.boundsCulling.Equals(template.boundsCulling)))
+                || (!customCollider && !allowCustomGeometry && (!brick.boundsOverride.Equals(template.boundsOverride) || !brick.boundsCulling.Equals(template.boundsCulling)))
                 || (!isCustomConnector && !allowCustomGeometry && (brick.isDynamicGridSize != template.isDynamicGridSize || brick.gridLevel != template.gridLevel
                     || brick.minGridSize != template.minGridSize))
                 || brick.scaleUV != template.scaleUV

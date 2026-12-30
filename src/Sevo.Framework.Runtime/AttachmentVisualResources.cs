@@ -21,6 +21,16 @@ namespace Sevo.Framework.Runtime
             ShiftToEnvelopeCenter=shiftToEnvelopeCenter;
         }
 
+        internal PreparedAttachmentVisual(Mesh mesh,Color32? defaultPaint,Color32? previewPaint,Bounds? renderEnvelope)
+        {
+            Mesh = mesh;
+            DefaultPaint = defaultPaint;
+            PreviewPaint = previewPaint;
+            PaintRequiresCustomPalette = false;
+            RenderEnvelope = renderEnvelope;
+            ShiftToEnvelopeCenter = false;
+        }
+
         internal Mesh Mesh { get; set; }
         internal VoxelMaterial[]? Palette { get; set; }
         internal Color32? DefaultPaint { get; }
@@ -151,6 +161,77 @@ namespace Sevo.Framework.Runtime
                 owned.SetTriangles(indices,0,calculateBounds:false);
                 // The native collider fallback and BrickProperties both consume these bounds.
                 owned.bounds = renderEnvelope.HasValue && !shiftToEnvelopeCenter ? renderEnvelope.Value : bounds;
+                return owned;
+            }
+            catch
+            {
+                UnityEngine.Object.Destroy(owned);
+                throw;
+            }
+        }
+
+        internal static Mesh PrepareTemplateMesh(Mesh mesh,Brick template,string key,Bounds renderEnvelope)
+        {
+            if (mesh == null || !mesh.isReadable || mesh.subMeshCount != 1
+                || mesh.GetTopology(0) != MeshTopology.Triangles || !WithinBudget(true,mesh.vertexCount,mesh.GetIndexCount(0)))
+                throw new InvalidOperationException("Expected a readable template triangle mesh with one submesh within the block vertex and triangle limits.");
+
+            var positions = mesh.vertices;
+            var normals = mesh.normals;
+            var tangents = mesh.tangents;
+            var uv = mesh.uv;
+            var uv2 = mesh.uv2;
+            var colors = mesh.colors32;
+            var indices = mesh.triangles;
+            if (normals.Length != positions.Length || tangents.Length != positions.Length || uv.Length != positions.Length
+                || uv2.Length != 0 && uv2.Length != positions.Length || colors.Length != 0 && colors.Length != positions.Length
+                || indices.Length % 3 != 0)
+                throw new InvalidOperationException("Template mesh channels are incomplete.");
+
+            var toleratedBounds = renderEnvelope;
+            toleratedBounds.Expand(0.0002f);
+            for (int index = 0; index < positions.Length; index++)
+            {
+                var tangent = tangents[index];
+                if (!Finite(positions[index]) || !toleratedBounds.Contains(positions[index])
+                    || !Finite(normals[index]) || !UnitLength(normals[index].sqrMagnitude)
+                    || !Finite(new Vector3(tangent.x,tangent.y,tangent.z))
+                    || !UnitLength(tangent.x*tangent.x+tangent.y*tangent.y+tangent.z*tangent.z)
+                    || tangent.w != -1f && tangent.w != 1f
+                    || !Finite(uv[index].x) || !Finite(uv[index].y)
+                    || uv2.Length != 0 && (!Finite(uv2[index].x) || !Finite(uv2[index].y)))
+                    throw new InvalidOperationException("A template mesh vertex has invalid channels or exceeds the permitted render envelope.");
+            }
+
+            var materials = template.VoxelMaterials;
+            if (materials == null || materials.Length == 0)
+                throw new InvalidOperationException("The stock template does not expose any voxel materials.");
+            int triangleCount = indices.Length / 3;
+            for (int triangle = 0; triangle < triangleCount; triangle++)
+            {
+                int start = triangle * 3;
+                int a = indices[start], b = indices[start+1], c = indices[start+2];
+                if ((uint)a >= positions.Length || (uint)b >= positions.Length || (uint)c >= positions.Length
+                    || Vector3.Cross(positions[b]-positions[a],positions[c]-positions[a]).sqrMagnitude <= 1e-16f)
+                    throw new InvalidOperationException("A template mesh triangle has invalid indices or zero area.");
+                int faceId = Mathf.FloorToInt((uv[a].x + uv[b].x + uv[c].x) / 3f);
+                if (faceId < 0 || faceId >= materials.Length)
+                    throw new InvalidOperationException($"A template mesh triangle requests out-of-range face ID {faceId} (template has {materials.Length} materials).");
+            }
+
+            var owned = new Mesh { name = "Keel connector visual " + key };
+            try
+            {
+                var newUv2 = uv2.Length == 0 ? new Vector2[positions.Length] : uv2;
+                var newColors = colors.Length == 0 ? Enumerable.Repeat(new Color32(255,255,255,255), positions.Length).ToArray() : colors;
+                owned.SetVertices(positions);
+                owned.SetNormals(normals);
+                owned.SetTangents(tangents);
+                owned.SetUVs(0, uv);
+                owned.SetUVs(1, newUv2);
+                owned.SetColors(newColors);
+                owned.SetTriangles(indices, 0, calculateBounds:false);
+                owned.bounds = renderEnvelope;
                 return owned;
             }
             catch

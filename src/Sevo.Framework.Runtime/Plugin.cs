@@ -1127,6 +1127,31 @@ namespace Sevo.Framework.Runtime
             return report?.Available==true;
         }
 
+        internal static PreparedAttachmentVisual? PrepareTemplateMeshVisual(string key,VoxelEngine.Brick template,
+            Func<UnityEngine.Mesh?> selectMesh,UnityEngine.Bounds renderEnvelope,
+            UnityEngine.Color32? defaultPaint,UnityEngine.Color32? previewPaint)
+        {
+            var plugin=instance;
+            if(plugin==null) return null;
+            var blockReport=plugin.status.Capabilities.SingleOrDefault(value=>value.Name=="functionalBlockVisuals");
+            var visualReport=plugin.status.Capabilities.Single(value=>value.Name=="attachmentVisuals");
+            try
+            {
+                if(blockReport?.Available!=true) throw new InvalidOperationException(blockReport?.Reason ?? "Functional block visuals are unavailable.");
+                if(!visualReport.Available) throw new InvalidOperationException(visualReport.Reason);
+                var mesh=selectMesh();
+                if(mesh==null) throw new InvalidOperationException("Template mesh selector returned null.");
+                plugin.EnsureAttachmentVisualHook(visualReport);
+                var preparedMesh=AttachmentVisualResources.PrepareTemplateMesh(mesh,template,key,renderEnvelope);
+                return new PreparedAttachmentVisual(preparedMesh,defaultPaint,previewPaint,renderEnvelope);
+            }
+            catch(Exception exception)
+            {
+                ReportVisualFallback(key,exception.Message);
+                return null;
+            }
+        }
+
         internal static PreparedAttachmentVisual? PrepareBlockVisual(string key,VoxelEngine.Brick template,
             Func<BlockVisualDefinition?> selectVisual,UnityEngine.Bounds? fallbackEnvelope)
         {

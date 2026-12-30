@@ -9,11 +9,15 @@ using VoxelEngine;
 
 namespace Sevo.Framework.Runtime
 {
-    /// <summary>Configuration for registering a multi-port (1..6) custom-geometry native <see cref="BrickPipe"/> connector.</summary>
+    /// <summary>Configuration for registering a multi-port (1..6) custom-geometry or stock-template-material native <see cref="BrickPipe"/> connector.</summary>
     public sealed class CustomStorageConnectorOptions
     {
         public IReadOnlyList<StorageAttachmentPoint> Ports { get; }
-        public Func<BlockVisualDefinition?> SelectVisual { get; }
+        public Func<BlockVisualDefinition?>? SelectVisual { get; }
+        public Func<Mesh?>? SelectTemplateMesh { get; set; }
+        public bool PreserveTemplateResizeMode { get; set; }
+        public Color32? DefaultPaint { get; set; }
+        public Color32? PreviewPaint { get; set; }
         public bool DynamicGridSize { get; set; } = true;
         public bool AddToTemplateMultiShapes { get; set; }
         public string? Description { get; set; }
@@ -23,8 +27,20 @@ namespace Sevo.Framework.Runtime
             IReadOnlyList<StorageAttachmentPoint> ports,
             Func<BlockVisualDefinition?> selectVisual)
         {
-            if (ports == null) throw new ArgumentNullException(nameof(ports));
             if (selectVisual == null) throw new ArgumentNullException(nameof(selectVisual));
+            Ports = ValidatePorts(ports);
+            SelectVisual = selectVisual;
+        }
+
+        public CustomStorageConnectorOptions(IReadOnlyList<StorageAttachmentPoint> ports)
+        {
+            Ports = ValidatePorts(ports);
+            SelectVisual = null;
+        }
+
+        private static IReadOnlyList<StorageAttachmentPoint> ValidatePorts(IReadOnlyList<StorageAttachmentPoint> ports)
+        {
+            if (ports == null) throw new ArgumentNullException(nameof(ports));
             if (ports.Count is < 1 or > 6)
                 throw new ArgumentOutOfRangeException(nameof(ports), "Custom storage connectors require between 1 and 6 ports.");
             for (int i = 0; i < ports.Count; i++)
@@ -34,8 +50,7 @@ namespace Sevo.Framework.Runtime
                     || p.normal.sqrMagnitude < 0.5f)
                     throw new ArgumentException($"Port {i} requires a finite position and unit normal.", nameof(ports));
             }
-            Ports = Array.AsReadOnly(ports.ToArray());
-            SelectVisual = selectVisual;
+            return Array.AsReadOnly(ports.ToArray());
         }
     }
 
@@ -65,7 +80,13 @@ namespace Sevo.Framework.Runtime
             var colliderBounds = options.ColliderBounds ?? new Bounds(new Vector3(0f, 0.5f, 0f), Vector3.one);
             BlockVisualDefinition.ValidateBounds(colliderBounds, nameof(options));
 
+            bool preserveResize = options.PreserveTemplateResizeMode
+                && options.SelectVisual == null
+                && options.SelectTemplateMesh == null;
+            bool customCollider = !(preserveResize && options.ColliderBounds == null);
+
             BrickPipe? source = null;
+            ResizeMode? templateResizeMode = null;
             object[]? recipe = null;
             PreparedAttachmentVisual? preparedVisual = null;
             string key = ownerId + ":" + localName;
@@ -73,11 +94,12 @@ namespace Sevo.Framework.Runtime
             ContentRegistration.Catalog.Register(ownerId, localName, revision, id =>
             {
                 var template = source ?? throw new InvalidOperationException("Custom storage connector was not prepared.");
-                var brick = new BrickPipe(id, displayName, template.nameMesh, ResizeMode.None, transportType, recipe!)
+                var effectiveResize = preserveResize ? templateResizeMode! : ResizeMode.None;
+                var brick = new BrickPipe(id, displayName, template.nameMesh, effectiveResize, transportType, recipe!)
                 {
-                    colliderShape = Manager.ColliderShapeCommon.Shape.box,
-                    boundsOverride = colliderBounds,
-                    boundsCulling = colliderBounds,
+                    colliderShape = customCollider ? Manager.ColliderShapeCommon.Shape.box : template.colliderShape,
+                    boundsOverride = customCollider ? colliderBounds : template.boundsOverride,
+                    boundsCulling = customCollider ? colliderBounds : template.boundsCulling,
                     CollisionWidth = template.CollisionWidth,
                     CollisionScaleFactor = template.CollisionScaleFactor,
                     isDynamicGridSize = options.DynamicGridSize,
@@ -93,14 +115,16 @@ namespace Sevo.Framework.Runtime
                     useMaterial = template.useMaterial,
                     canPaint = true,
                     hasGlowPaint = false,
-                    defaultPaint = template.defaultPaint,
-                    PreviewPaint = template.PreviewPaint,
+                    defaultPaint = options.DefaultPaint ?? template.defaultPaint,
+                    PreviewPaint = options.PreviewPaint ?? template.PreviewPaint,
                     functionType = transportType == ItemStorageType.tube
                         ? BrickFunctionType.itemTransport
                         : BrickFunctionType.fluidTransport,
                     systemProfile = template.systemProfile,
                     allowPipeOverlap = template.allowPipeOverlap
                 };
+                if (options.Ports.Count > 4)
+                    AccessTools.Field(typeof(BrickPipe), "is6Way")?.SetValue(brick, true);
                 if (!string.IsNullOrWhiteSpace(options.Description))
                     brick.Desc(options.Description);
                 brick.Tab(CodexTab.PIPES);
@@ -111,8 +135,10 @@ namespace Sevo.Framework.Runtime
                     new List<StorageAttachmentPoint>(options.Ports),
                     isCustom: true,
                     visual: preparedVisual,
-                    colliderBounds: colliderBounds,
-                    addToTemplateMultiShapes: options.AddToTemplateMultiShapes);
+                    colliderBounds: customCollider ? colliderBounds : null,
+                    addToTemplateMultiShapes: options.AddToTemplateMultiShapes,
+                    preserveTemplateResizeMode: preserveResize,
+                    customCollider: customCollider);
                 return brick;
             }, () =>
             {
@@ -122,10 +148,24 @@ namespace Sevo.Framework.Runtime
                     || !ReferenceEquals(Brick.BRICK_INDEX[template.brickID], template))
                     return "The selector must return a registered stock pipe.";
                 if (!StockTemplateResources.IsTemplateAvailable(template, out var reason)) return reason;
-                (_, recipe) = StockTemplateResources.CopyRecipe(template);
-                preparedVisual = Plugin.PrepareBlockVisual(key, template, options.SelectVisual, colliderBounds);
-                if (preparedVisual == null)
-                    return "Custom storage connector requires a valid custom visual definition.";
+                (templateResizeMode, recipe) = StockTemplateResources.CopyRecipe(template);
+                if (options.SelectVisual != null)
+                {
+                    preparedVisual = Plugin.PrepareBlockVisual(key, template, options.SelectVisual, colliderBounds);
+                    if (preparedVisual == null)
+                        return "Custom storage connector requires a valid custom visual definition.";
+                }
+                else if (options.SelectTemplateMesh != null)
+                {
+                    preparedVisual = Plugin.PrepareTemplateMeshVisual(key, template, options.SelectTemplateMesh,
+                        colliderBounds, options.DefaultPaint, options.PreviewPaint);
+                    if (preparedVisual == null)
+                        return "Custom storage connector requires a valid template-compatible mesh.";
+                }
+                else
+                {
+                    preparedVisual = null;
+                }
                 source = template;
                 return null;
             }, ContentKind.StorageConnector);
@@ -268,10 +308,13 @@ namespace Sevo.Framework.Runtime
                 && binding.IsCustom
                 && ReferenceEquals(brick, binding.Brick)
                 && ReferenceEquals(template, binding.Template)
-                && !mode.canResize;
+                && (binding.PreserveTemplateResizeMode ? mode.Equals(template.VoxelMesh.ResizeMode) : !mode.canResize);
+
+        internal static bool UsesCustomCollider(Brick brick)
+            => TryGetBinding(brick.brickID, out var binding) && binding.IsCustom && binding.CustomCollider;
 
         internal static Bounds? ExpectedColliderBounds(Brick brick)
-            => TryGetBinding(brick.brickID, out var binding) && binding.IsCustom ? binding.ColliderBounds : null;
+            => TryGetBinding(brick.brickID, out var binding) && binding.IsCustom && binding.CustomCollider ? binding.ColliderBounds : null;
 
         internal static bool IsSupported(Brick brick)
             => TryGetBinding(brick.brickID, out var binding) && ReferenceEquals(brick, binding.Brick)
@@ -281,13 +324,11 @@ namespace Sevo.Framework.Runtime
         {
             if (!TryGetBinding(brick.brickID, out var binding) || !ReferenceEquals(brick, binding.Brick)) return false;
             if (binding.IsCustom && binding.Visual != null)
-            {
-                AttachmentVisualResources.Load(brick, binding.Template, binding.Visual, StockRepeatUse.None, null, allowCustomCollider: true);
-                if (binding.AddToTemplateMultiShapes && binding.Template.multiShapes != null)
-                    AppendToTemplateMultiShapes(brick, binding.Template);
-                return true;
-            }
-            StockTemplateResources.Load(brick, binding.Template);
+                AttachmentVisualResources.Load(brick, binding.Template, binding.Visual, StockRepeatUse.None, null, allowCustomCollider: binding.CustomCollider);
+            else
+                StockTemplateResources.Load(brick, binding.Template, allowCustomGeometry: binding.CustomCollider);
+            if (binding.IsCustom && binding.AddToTemplateMultiShapes && binding.Template.multiShapes != null)
+                AppendToTemplateMultiShapes(brick, binding.Template);
             return true;
         }
 
@@ -345,6 +386,8 @@ namespace Sevo.Framework.Runtime
             internal PreparedAttachmentVisual? Visual { get; }
             internal Bounds? ColliderBounds { get; }
             internal bool AddToTemplateMultiShapes { get; }
+            internal bool PreserveTemplateResizeMode { get; }
+            internal bool CustomCollider { get; }
 
             internal Binding(
                 BrickPipe brick,
@@ -354,7 +397,9 @@ namespace Sevo.Framework.Runtime
                 bool isCustom = false,
                 PreparedAttachmentVisual? visual = null,
                 Bounds? colliderBounds = null,
-                bool addToTemplateMultiShapes = false)
+                bool addToTemplateMultiShapes = false,
+                bool preserveTemplateResizeMode = false,
+                bool customCollider = false)
             {
                 Brick = brick;
                 Template = template;
@@ -364,6 +409,8 @@ namespace Sevo.Framework.Runtime
                 Visual = visual;
                 ColliderBounds = colliderBounds;
                 AddToTemplateMultiShapes = addToTemplateMultiShapes;
+                PreserveTemplateResizeMode = preserveTemplateResizeMode;
+                CustomCollider = customCollider;
             }
         }
     }

@@ -128,8 +128,25 @@ internal static class BlockSurfaceTests
             () => null) { DynamicGridSize = true, AddToTemplateMultiShapes = true };
         Check(customConnOpts.Ports.Count == 3 && customConnOpts.DynamicGridSize && customConnOpts.AddToTemplateMultiShapes,
             "CustomStorageConnectorOptions multi-port validation");
+        var templateConnOpts = new CustomStorageConnectorOptions(
+            new[]
+            {
+                new StorageAttachmentPoint { point = Vector3.zero, normal = -Vector3.up },
+                new StorageAttachmentPoint { point = Vector3.up, normal = Vector3.up }
+            })
+        {
+            PreserveTemplateResizeMode = true,
+            DefaultPaint = new Color32(55, 165, 225, 255),
+            PreviewPaint = new Color32(55, 165, 225, 255),
+            SelectTemplateMesh = () => null
+        };
+        Check(templateConnOpts.SelectVisual == null && templateConnOpts.SelectTemplateMesh != null
+            && templateConnOpts.PreserveTemplateResizeMode && templateConnOpts.DefaultPaint.HasValue
+            && templateConnOpts.PreviewPaint.HasValue,
+            "CustomStorageConnectorOptions stock-template mesh and paint options");
         Reject<ArgumentOutOfRangeException>(() => new CustomStorageConnectorOptions(Array.Empty<StorageAttachmentPoint>(), () => null));
         Reject<ArgumentException>(() => new CustomStorageConnectorOptions(new[] { new StorageAttachmentPoint { point = Vector3.zero, normal = Vector3.zero } }, () => null));
+        Reject<ArgumentOutOfRangeException>(() => new CustomStorageConnectorOptions(Array.Empty<StorageAttachmentPoint>()));
         var tintAudit=ContractAudit.EvaluateTintedItemSurface(module);
         Check(tintAudit.Available,tintAudit.Reason);
         var tintMvid=module.Mvid;
