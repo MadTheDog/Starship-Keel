@@ -26,6 +26,7 @@ namespace Sevo.Framework.Runtime
             AccessTools.DeclaredField(typeof(WorldPropsResources), "propMeshDataBuffer");
         private static readonly Dictionary<int, (Color32 Tint, ItemSurfaceMode Surface)> Tints =
             new Dictionary<int, (Color32, ItemSurfaceMode)>();
+        private static readonly HashSet<int> CustomMaterialIds = new HashSet<int>();
         private static ComputeBuffer? originalBuffer;
         private static ComputeBuffer? expandedBuffer;
         private static Texture2DArray? originalDiffuse;
@@ -64,6 +65,7 @@ namespace Sevo.Framework.Runtime
         {
             Enabled = false;
             customMaterialsSupported = false;
+            CustomMaterialIds.Clear();
         }
 
         internal sealed class MeshRow
@@ -658,7 +660,9 @@ namespace Sevo.Framework.Runtime
             expandedBuffer = replacement;
             foreach (var row in visuals)
             {
-                if (row.Mesh.Surface != ItemSurfaceMode.CustomMaterials)
+                if (row.Mesh.Surface == ItemSurfaceMode.CustomMaterials)
+                    CustomMaterialIds.Add(row.Id);
+                else
                     Tints.Add(row.Id, (row.Mesh.Tint, row.Mesh.Surface));
             }
         }
@@ -666,6 +670,14 @@ namespace Sevo.Framework.Runtime
         private static void ApplyTint(ref ItemInstanceData __instance, out (Color32 Primary, Color32 Secondary)? __state)
         {
             __state = null;
+            if (__instance.itemType is WorldItemType.craftingParts or WorldItemType.ore or WorldItemType.ingot
+                && CustomMaterialIds.Contains(__instance.prefabId) && ItemResources.Owns(__instance.prefabId))
+            {
+                __state = (__instance.color, __instance.colorSec);
+                __instance.color = default;
+                __instance.colorSec = default;
+                return;
+            }
             if (__instance.itemType is WorldItemType.craftingParts or WorldItemType.ore or WorldItemType.ingot
                 && Tints.TryGetValue(__instance.prefabId, out var style) && ItemResources.Owns(__instance.prefabId))
             {
@@ -715,6 +727,7 @@ namespace Sevo.Framework.Runtime
             smoothTintedMaterial = null;
             customDonorMaterial = null;
             Tints.Clear();
+            CustomMaterialIds.Clear();
         }
     }
 }
