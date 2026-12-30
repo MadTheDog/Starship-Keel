@@ -84,16 +84,71 @@ namespace Sevo.Framework.Runtime
     {
         StockMaterial,
         Tinted,
-        TintedSmooth
+        TintedSmooth,
+        CustomMaterials
     }
 
-    /// <summary>A readable mesh in local metres with a native surface and independent box collider.</summary>
+    /// <summary>Immutable per-slot PBR/emissive surface definition for custom world/inventory item meshes.</summary>
+    public sealed class ItemVisualMaterial
+    {
+        public Color32 Color { get; }
+        public Texture2D? Texture { get; }
+        public Color32 Tint { get; }
+        public byte Metallic { get; }
+        public byte Smoothness { get; }
+        public byte Emission { get; }
+        public bool UseAlphaAsEmissionMask { get; }
+        public Texture2D? NormalMap { get; }
+
+        public ItemVisualMaterial(
+            Color32 color,
+            byte metallic = 0,
+            byte smoothness = 128,
+            byte emission = 0,
+            bool useAlphaAsEmissionMask = false,
+            Texture2D? normalMap = null)
+        {
+            Color = new Color32(color.r, color.g, color.b, 255);
+            Texture = null;
+            Tint = new Color32(255, 255, 255, 255);
+            Metallic = metallic;
+            Smoothness = smoothness;
+            Emission = emission;
+            UseAlphaAsEmissionMask = useAlphaAsEmissionMask;
+            NormalMap = normalMap;
+        }
+
+        public ItemVisualMaterial(
+            Texture2D albedo,
+            Color32? tint = null,
+            byte metallic = 0,
+            byte smoothness = 128,
+            byte emission = 0,
+            bool useAlphaAsEmissionMask = false,
+            Texture2D? normalMap = null)
+        {
+            if (albedo == null) throw new ArgumentNullException(nameof(albedo));
+            Color = new Color32(255, 255, 255, 255);
+            Texture = albedo;
+            var t = tint ?? new Color32(255, 255, 255, 255);
+            Tint = new Color32(t.r, t.g, t.b, 255);
+            Metallic = metallic;
+            Smoothness = smoothness;
+            Emission = emission;
+            UseAlphaAsEmissionMask = useAlphaAsEmissionMask;
+            NormalMap = normalMap;
+        }
+    }
+
+    /// <summary>A readable mesh in local metres with a native surface (or custom per-triangle materials) and independent box collider.</summary>
     public sealed class ItemVisualDefinition
     {
         public Mesh Mesh { get; }
         public Color32 Tint { get; }
         public Bounds ColliderBox { get; }
         public ItemSurfaceMode Surface { get; }
+        public int[]? TriangleMaterialSlots { get; }
+        public IReadOnlyList<ItemVisualMaterial>? Materials { get; }
 
         public ItemVisualDefinition(Mesh mesh, Color32 tint, Bounds colliderBox)
             : this(mesh, tint, colliderBox, ItemSurfaceMode.StockMaterial)
@@ -104,11 +159,41 @@ namespace Sevo.Framework.Runtime
         {
             if (mesh == null) throw new ArgumentNullException(nameof(mesh));
             if (surface != ItemSurfaceMode.StockMaterial && surface != ItemSurfaceMode.Tinted && surface != ItemSurfaceMode.TintedSmooth)
-                throw new ArgumentOutOfRangeException(nameof(surface));
+                throw new ArgumentOutOfRangeException(nameof(surface), "Use the multi-material constructor for CustomMaterials.");
             Mesh = mesh;
             Tint = new Color32(tint.r, tint.g, tint.b, 255);
             ColliderBox = colliderBox;
             Surface = surface;
+        }
+
+        public ItemVisualDefinition(
+            Mesh mesh,
+            int[] triangleMaterialSlots,
+            IReadOnlyList<ItemVisualMaterial> materials,
+            Bounds colliderBox)
+        {
+            if (mesh == null) throw new ArgumentNullException(nameof(mesh));
+            if (triangleMaterialSlots == null) throw new ArgumentNullException(nameof(triangleMaterialSlots));
+            if (materials == null) throw new ArgumentNullException(nameof(materials));
+            if (materials.Count is < 1 or > 32)
+                throw new ArgumentOutOfRangeException(nameof(materials), "Custom item visuals require between 1 and 32 materials.");
+            if (materials.Any(m => m == null))
+                throw new ArgumentException("Custom item materials cannot contain null entries.", nameof(materials));
+            if (mesh.subMeshCount != 1 || mesh.GetTopology(0) != MeshTopology.Triangles)
+                throw new ArgumentException("Custom item meshes require one triangle submesh.", nameof(mesh));
+            uint triCount = mesh.GetIndexCount(0) / 3u;
+            if (mesh.GetIndexCount(0) % 3u != 0 || triangleMaterialSlots.Length != triCount)
+                throw new ArgumentException($"Expected {triCount} triangle material slots for mesh '{mesh.name}'.", nameof(triangleMaterialSlots));
+            for (int i = 0; i < triangleMaterialSlots.Length; i++)
+                if ((uint)triangleMaterialSlots[i] >= (uint)materials.Count)
+                    throw new ArgumentOutOfRangeException(nameof(triangleMaterialSlots), $"Triangle {i} slot {triangleMaterialSlots[i]} is out of range (0..{materials.Count - 1}).");
+
+            Mesh = mesh;
+            Tint = new Color32(255, 255, 255, 255);
+            ColliderBox = colliderBox;
+            Surface = ItemSurfaceMode.CustomMaterials;
+            TriangleMaterialSlots = (int[])triangleMaterialSlots.Clone();
+            Materials = Array.AsReadOnly(materials.ToArray());
         }
     }
 

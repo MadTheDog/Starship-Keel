@@ -230,7 +230,7 @@ namespace Sevo.Framework.Runtime
                 || ReferenceEquals(brick.VoxelMesh.MeshPreview,mesh)
                 || colliderMesh==null
                 || !ReferenceEquals(colliderMesh.GetValue(brick.VoxelCollider),colliderMesh.GetValue(template.VoxelCollider))
-                || !brick.VoxelCollider.bounds.Equals(FunctionalStockTemplate.ExpectedColliderBounds(brick) ?? template.VoxelCollider.bounds))
+                || !brick.VoxelCollider.bounds.Equals(FunctionalStockTemplate.ExpectedColliderBounds(brick) ?? StorageConnectorRegistration.ExpectedColliderBounds(brick) ?? template.VoxelCollider.bounds))
                 throw new InvalidOperationException("Native loading did not preserve the managed render and stock collider contracts.");
 
             if (visual.RenderEnvelope is { } previewBounds) brick.VoxelMesh.MeshPreview.bounds=previewBounds;

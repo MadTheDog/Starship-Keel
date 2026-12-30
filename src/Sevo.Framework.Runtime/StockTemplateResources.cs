@@ -214,16 +214,18 @@ namespace Sevo.Framework.Runtime
                 return null;
 
             if (argsField?.GetValue(brick) is not object[] recipe
-                || resizeModeField?.GetValue(brick) is not ResizeMode resizeMode
-                || (!allowCustomGeometry && !resizeMode.Equals(template.VoxelMesh.ResizeMode))
-                || (allowCustomGeometry && !FunctionalStockTemplate.MatchesDeclaredGeometry(brick,template,resizeMode))
+                || resizeModeField?.GetValue(brick) is not ResizeMode resizeMode)
+                return null;
+            bool isCustomConnector = StorageConnectorRegistration.MatchesCustomConnector(brick, template, resizeMode);
+            if ((!isCustomConnector && !allowCustomGeometry && !resizeMode.Equals(template.VoxelMesh.ResizeMode))
+                || (!isCustomConnector && allowCustomGeometry && !FunctionalStockTemplate.MatchesDeclaredGeometry(brick,template,resizeMode))
                 || !string.Equals(brick.nameMesh, template.nameMesh, StringComparison.Ordinal)
                 || (!allowCustomGeometry && brick.SubShapes != null) || brick.IsDecal || brick.IsCollisionOff != SelectablePassThrough.IsOwned(brick)
-                || brick.colliderShape != (FunctionalStockTemplate.ColliderFor(brick)?.RootShape(template.colliderShape) ?? template.colliderShape)
+                || brick.colliderShape != (FunctionalStockTemplate.ColliderFor(brick)?.RootShape(template.colliderShape) ?? (isCustomConnector ? Manager.ColliderShapeCommon.Shape.box : template.colliderShape))
                 || brick.isRepeatBrick!=(template.isRepeatBrick || repeatUse==StockRepeatUse.BlockSection)
                 || brick.hasRepeatBrick!=(template.hasRepeatBrick || repeatUse==StockRepeatUse.BlockHost) || brick.childrenBrickID != 0
-                || (!allowCustomGeometry && (!brick.boundsOverride.Equals(template.boundsOverride) || !brick.boundsCulling.Equals(template.boundsCulling)))
-                || (!allowCustomGeometry && (brick.isDynamicGridSize != template.isDynamicGridSize || brick.gridLevel != template.gridLevel
+                || (!isCustomConnector && !allowCustomGeometry && (!brick.boundsOverride.Equals(template.boundsOverride) || !brick.boundsCulling.Equals(template.boundsCulling)))
+                || (!isCustomConnector && !allowCustomGeometry && (brick.isDynamicGridSize != template.isDynamicGridSize || brick.gridLevel != template.gridLevel
                     || brick.minGridSize != template.minGridSize))
                 || brick.scaleUV != template.scaleUV
                 || brick.isPipeSeeThrough != template.isPipeSeeThrough || brick.isFuelSeeThrough != template.isFuelSeeThrough

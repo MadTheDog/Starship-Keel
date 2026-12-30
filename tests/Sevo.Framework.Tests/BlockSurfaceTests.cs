@@ -110,6 +110,26 @@ internal static class BlockSurfaceTests
             "new 8-arg contextual ItemDefinition constructor accepts ItemVisualDefinition");
         Check(Enum.IsDefined(typeof(ItemSurfaceMode), ItemSurfaceMode.TintedSmooth),
             "smooth metallic ItemSurfaceMode.TintedSmooth available");
+        Check(Enum.IsDefined(typeof(ItemSurfaceMode), ItemSurfaceMode.CustomMaterials),
+            "multi-material ItemSurfaceMode.CustomMaterials available");
+        var customItemMat = new ItemVisualMaterial(new Color32(180, 90, 40, 120), metallic: 210, smoothness: 190, emission: 0);
+        Check(customItemMat.Color.Equals(new Color32(180, 90, 40, 255)) && customItemMat.Metallic == 210 && customItemMat.Smoothness == 190 && customItemMat.NormalMap == null,
+            "ItemVisualMaterial immutable defaults and flat normal");
+        Reject<ArgumentNullException>(() => new ItemVisualMaterial((Texture2D)null!));
+        var customItemAudit = ContractAudit.EvaluateCustomItemMaterials(module);
+        Check(customItemAudit.Available, customItemAudit.Reason);
+        var customConnOpts = new CustomStorageConnectorOptions(
+            new[]
+            {
+                new StorageAttachmentPoint { point = Vector3.zero, normal = -Vector3.up },
+                new StorageAttachmentPoint { point = Vector3.up, normal = Vector3.up },
+                new StorageAttachmentPoint { point = new Vector3(-0.5f, 0.5f, 0f), normal = -Vector3.right }
+            },
+            () => null) { DynamicGridSize = true, AddToTemplateMultiShapes = true };
+        Check(customConnOpts.Ports.Count == 3 && customConnOpts.DynamicGridSize && customConnOpts.AddToTemplateMultiShapes,
+            "CustomStorageConnectorOptions multi-port validation");
+        Reject<ArgumentOutOfRangeException>(() => new CustomStorageConnectorOptions(Array.Empty<StorageAttachmentPoint>(), () => null));
+        Reject<ArgumentException>(() => new CustomStorageConnectorOptions(new[] { new StorageAttachmentPoint { point = Vector3.zero, normal = Vector3.zero } }, () => null));
         var tintAudit=ContractAudit.EvaluateTintedItemSurface(module);
         Check(tintAudit.Available,tintAudit.Reason);
         var tintMvid=module.Mvid;

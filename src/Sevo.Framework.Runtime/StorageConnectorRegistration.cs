@@ -3,15 +3,133 @@ using System.Collections.Generic;
 using System.Linq;
 using HarmonyLib;
 using UI.Codex;
+using Unity.Collections;
+using UnityEngine;
 using VoxelEngine;
 
 namespace Sevo.Framework.Runtime
 {
+    /// <summary>Configuration for registering a multi-port (1..6) custom-geometry native <see cref="BrickPipe"/> connector.</summary>
+    public sealed class CustomStorageConnectorOptions
+    {
+        public IReadOnlyList<StorageAttachmentPoint> Ports { get; }
+        public Func<BlockVisualDefinition?> SelectVisual { get; }
+        public bool DynamicGridSize { get; set; } = true;
+        public bool AddToTemplateMultiShapes { get; set; }
+        public string? Description { get; set; }
+        public Bounds? ColliderBounds { get; set; }
+
+        public CustomStorageConnectorOptions(
+            IReadOnlyList<StorageAttachmentPoint> ports,
+            Func<BlockVisualDefinition?> selectVisual)
+        {
+            if (ports == null) throw new ArgumentNullException(nameof(ports));
+            if (selectVisual == null) throw new ArgumentNullException(nameof(selectVisual));
+            if (ports.Count is < 1 or > 6)
+                throw new ArgumentOutOfRangeException(nameof(ports), "Custom storage connectors require between 1 and 6 ports.");
+            for (int i = 0; i < ports.Count; i++)
+            {
+                var p = ports[i];
+                if (!BlockVisualDefinition.IsFinite(p.point) || !BlockVisualDefinition.IsFinite(p.normal)
+                    || p.normal.sqrMagnitude < 0.5f)
+                    throw new ArgumentException($"Port {i} requires a finite position and unit normal.", nameof(ports));
+            }
+            Ports = Array.AsReadOnly(ports.ToArray());
+            SelectVisual = selectVisual;
+        }
+    }
+
     /// <summary>Registers independently identified fittings with stock pipe placement and native transport.</summary>
     public static class StorageConnectorRegistration
     {
         private static readonly Dictionary<int, Binding> Bindings = new Dictionary<int, Binding>();
+        private static readonly Dictionary<Brick, int[]> SharedMultiShapes = new Dictionary<Brick, int[]>();
         private static bool enabled;
+
+        /// <summary>Registers a multi-port (1..6) custom-geometry native <see cref="BrickPipe"/> connector.</summary>
+        public static void RegisterCustomConnector(
+            string ownerId,
+            string localName,
+            int revision,
+            string displayName,
+            Func<Brick?> selectTemplate,
+            ItemStorageType transportType,
+            CustomStorageConnectorOptions options)
+        {
+            if (string.IsNullOrWhiteSpace(displayName)) throw new ArgumentException("A display name is required.", nameof(displayName));
+            if (selectTemplate == null) throw new ArgumentNullException(nameof(selectTemplate));
+            if (options == null) throw new ArgumentNullException(nameof(options));
+            if (transportType != ItemStorageType.tube && transportType != ItemStorageType.fuelPipe)
+                throw new ArgumentOutOfRangeException(nameof(transportType), "Only item tubes and fluid pipes are supported.");
+
+            var colliderBounds = options.ColliderBounds ?? new Bounds(new Vector3(0f, 0.5f, 0f), Vector3.one);
+            BlockVisualDefinition.ValidateBounds(colliderBounds, nameof(options));
+
+            BrickPipe? source = null;
+            object[]? recipe = null;
+            PreparedAttachmentVisual? preparedVisual = null;
+            string key = ownerId + ":" + localName;
+
+            ContentRegistration.Catalog.Register(ownerId, localName, revision, id =>
+            {
+                var template = source ?? throw new InvalidOperationException("Custom storage connector was not prepared.");
+                var brick = new BrickPipe(id, displayName, template.nameMesh, ResizeMode.None, transportType, recipe!)
+                {
+                    colliderShape = Manager.ColliderShapeCommon.Shape.box,
+                    boundsOverride = colliderBounds,
+                    boundsCulling = colliderBounds,
+                    CollisionWidth = template.CollisionWidth,
+                    CollisionScaleFactor = template.CollisionScaleFactor,
+                    isDynamicGridSize = options.DynamicGridSize,
+                    forceLocalGrid = false,
+                    gridLevel = template.gridLevel,
+                    minGridSize = template.minGridSize,
+                    maxGridSize = template.maxGridSize,
+                    gridLockOffset = template.gridLockOffset,
+                    IsFacingForward = template.IsFacingForward,
+                    NoMirroring = false,
+                    scaleUV = template.scaleUV,
+                    massForUnitShape = template.massForUnitShape,
+                    useMaterial = template.useMaterial,
+                    canPaint = true,
+                    hasGlowPaint = false,
+                    defaultPaint = template.defaultPaint,
+                    PreviewPaint = template.PreviewPaint,
+                    functionType = transportType == ItemStorageType.tube
+                        ? BrickFunctionType.itemTransport
+                        : BrickFunctionType.fluidTransport,
+                    systemProfile = template.systemProfile,
+                    allowPipeOverlap = template.allowPipeOverlap
+                };
+                if (!string.IsNullOrWhiteSpace(options.Description))
+                    brick.Desc(options.Description);
+                brick.Tab(CodexTab.PIPES);
+                Bindings[id] = new Binding(
+                    brick,
+                    template,
+                    transportType,
+                    new List<StorageAttachmentPoint>(options.Ports),
+                    isCustom: true,
+                    visual: preparedVisual,
+                    colliderBounds: colliderBounds,
+                    addToTemplateMultiShapes: options.AddToTemplateMultiShapes);
+                return brick;
+            }, () =>
+            {
+                if (!enabled) return "Native storage connectors are unavailable or disabled.";
+                if (selectTemplate() is not BrickPipe template || template.GetType() != typeof(BrickPipe)
+                    || (uint)template.brickID >= Brick.BRICK_INDEX.Length
+                    || !ReferenceEquals(Brick.BRICK_INDEX[template.brickID], template))
+                    return "The selector must return a registered stock pipe.";
+                if (!StockTemplateResources.IsTemplateAvailable(template, out var reason)) return reason;
+                (_, recipe) = StockTemplateResources.CopyRecipe(template);
+                preparedVisual = Plugin.PrepareBlockVisual(key, template, options.SelectVisual, colliderBounds);
+                if (preparedVisual == null)
+                    return "Custom storage connector requires a valid custom visual definition.";
+                source = template;
+                return null;
+            }, ContentKind.StorageConnector);
+        }
 
         /// <summary>Call during the dependent plugin's Awake with a read-only stock pipe selector.</summary>
         public static void Register(string ownerId, string localName, int revision, string displayName,
@@ -131,6 +249,10 @@ namespace Sevo.Framework.Runtime
             harmony.Patch(AccessTools.Method(typeof(StorageAttachmentPoint), nameof(StorageAttachmentPoint.GetPoints),
                 new[] { typeof(int), typeof(ItemStorageType) }),
                 postfix: new HarmonyMethod(typeof(StorageConnectorRegistration), nameof(ResolvePorts)));
+            var setColor = AccessTools.Method(typeof(StorageConnectionLogic), nameof(StorageConnectionLogic.SetColor),
+                new[] { typeof(int), typeof(Color), typeof(int), typeof(NativeArray<Vector4>) });
+            if (setColor != null)
+                harmony.Patch(setColor, prefix: new HarmonyMethod(typeof(StorageConnectorRegistration), nameof(SkipZeroPixelData)));
             enabled = true;
         }
 
@@ -138,18 +260,63 @@ namespace Sevo.Framework.Runtime
         {
             enabled = false;
             Bindings.Clear();
+            SharedMultiShapes.Clear();
         }
+
+        internal static bool MatchesCustomConnector(Brick brick, Brick template, ResizeMode mode)
+            => TryGetBinding(brick.brickID, out var binding)
+                && binding.IsCustom
+                && ReferenceEquals(brick, binding.Brick)
+                && ReferenceEquals(template, binding.Template)
+                && !mode.canResize;
+
+        internal static Bounds? ExpectedColliderBounds(Brick brick)
+            => TryGetBinding(brick.brickID, out var binding) && binding.IsCustom ? binding.ColliderBounds : null;
 
         internal static bool IsSupported(Brick brick)
             => TryGetBinding(brick.brickID, out var binding) && ReferenceEquals(brick, binding.Brick)
-                && StockTemplateResources.IsSupported(brick, binding.Template);
+                && (binding.IsCustom || StockTemplateResources.IsSupported(brick, binding.Template));
 
         internal static bool TryLoad(Brick brick)
         {
             if (!TryGetBinding(brick.brickID, out var binding) || !ReferenceEquals(brick, binding.Brick)) return false;
+            if (binding.IsCustom && binding.Visual != null)
+            {
+                AttachmentVisualResources.Load(brick, binding.Template, binding.Visual, StockRepeatUse.None, null, allowCustomCollider: true);
+                if (binding.AddToTemplateMultiShapes && binding.Template.multiShapes != null)
+                    AppendToTemplateMultiShapes(brick, binding.Template);
+                return true;
+            }
             StockTemplateResources.Load(brick, binding.Template);
             return true;
         }
+
+        private static void AppendToTemplateMultiShapes(Brick addedBrick, Brick template)
+        {
+            int[] current = SharedMultiShapes.TryGetValue(template, out var shared)
+                ? shared
+                : template.multiShapes;
+            if (current == null || Array.IndexOf(current, addedBrick.brickID) >= 0)
+            {
+                addedBrick.multiShapes = current;
+                return;
+            }
+            var oldRef = template.multiShapes;
+            var updated = new int[current.Length + 1];
+            Array.Copy(current, updated, current.Length);
+            updated[current.Length] = addedBrick.brickID;
+            SharedMultiShapes[template] = updated;
+
+            for (int i = 0; i < Brick.BRICK_INDEX.Length; i++)
+            {
+                var other = Brick.BRICK_INDEX[i];
+                if (other != null && (ReferenceEquals(other.multiShapes, oldRef) || ReferenceEquals(other.multiShapes, current)))
+                    other.multiShapes = updated;
+            }
+            addedBrick.multiShapes = updated;
+        }
+
+        private static bool SkipZeroPixelData(int __0) => __0 != 0;
 
         private static void ResolvePorts(int __0, ItemStorageType __1, ref List<StorageAttachmentPoint> __result)
         {
@@ -174,13 +341,29 @@ namespace Sevo.Framework.Runtime
             internal BrickPipe Template { get; }
             internal ItemStorageType Type { get; }
             internal List<StorageAttachmentPoint> Ports { get; }
+            internal bool IsCustom { get; }
+            internal PreparedAttachmentVisual? Visual { get; }
+            internal Bounds? ColliderBounds { get; }
+            internal bool AddToTemplateMultiShapes { get; }
 
-            internal Binding(BrickPipe brick, BrickPipe template, ItemStorageType type, List<StorageAttachmentPoint> ports)
+            internal Binding(
+                BrickPipe brick,
+                BrickPipe template,
+                ItemStorageType type,
+                List<StorageAttachmentPoint> ports,
+                bool isCustom = false,
+                PreparedAttachmentVisual? visual = null,
+                Bounds? colliderBounds = null,
+                bool addToTemplateMultiShapes = false)
             {
                 Brick = brick;
                 Template = template;
                 Type = type;
                 Ports = ports;
+                IsCustom = isCustom;
+                Visual = visual;
+                ColliderBounds = colliderBounds;
+                AddToTemplateMultiShapes = addToTemplateMultiShapes;
             }
         }
     }

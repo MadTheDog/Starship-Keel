@@ -12,7 +12,7 @@ using Sevo.Framework.Sdk;
 
 namespace Sevo.Framework.Runtime
 {
-    [BepInPlugin(Id,"Starship Keel","0.2.9")]
+    [BepInPlugin(Id,"Starship Keel","0.2.10")]
     public sealed class Plugin : BaseUnityPlugin
     {
         public const string Id="local.sevo.modplatform";
@@ -84,6 +84,7 @@ namespace Sevo.Framework.Runtime
                 CapabilityResult itemCodex;
                 CapabilityResult itemVisuals;
                 CapabilityResult tintedItemSurface;
+                CapabilityResult customItemMaterials;
                 CapabilityResult machineRecipes;
                 CapabilityResult multiIoMachines;
                 CapabilityResult gathering;
@@ -199,6 +200,7 @@ namespace Sevo.Framework.Runtime
                     itemCodex = ContractAudit.EvaluateItemCodex(metadata.MainModule);
                     itemVisuals = ContractAudit.EvaluateItemVisuals(metadata.MainModule);
                     tintedItemSurface = ContractAudit.EvaluateTintedItemSurface(metadata.MainModule);
+                    customItemMaterials = ContractAudit.EvaluateCustomItemMaterials(metadata.MainModule);
                     machineRecipes = ContractAudit.EvaluateMachineRecipes(metadata.MainModule);
                     multiIoMachines = ContractAudit.EvaluateMultiIoMachines(metadata.MainModule);
                     gathering = ContractAudit.EvaluateGathering(metadata.MainModule);
@@ -354,10 +356,13 @@ namespace Sevo.Framework.Runtime
                     itemVisuals = new CapabilityResult(itemVisuals.Name, false, "Requires the item registration hook.");
                 itemVisuals = InstallContentHook(itemVisuals, "EnableItemVisuals", "ITEM_VISUALS",
                     () => InstallContentHookPatches(itemVisuals, patches =>
-                        ItemVisualResources.Install(patches, tintedItemSurface.Available), ItemVisualResources.Disable));
+                        ItemVisualResources.Install(patches, tintedItemSurface.Available, customItemMaterials.Available, msg => Logger.LogInfo(msg)), ItemVisualResources.Disable));
                 if (tintedItemSurface.Available && !itemVisuals.Available)
                     tintedItemSurface = new CapabilityResult(tintedItemSurface.Name, false, "Requires the item visuals hook.");
+                if (customItemMaterials.Available && !itemVisuals.Available)
+                    customItemMaterials = new CapabilityResult(customItemMaterials.Name, false, "Requires the item visuals hook.");
                 Logger.LogInfo(tintedItemSurface.Name + ": " + tintedItemSurface.Reason);
+                Logger.LogInfo(customItemMaterials.Name + ": " + customItemMaterials.Reason);
                 machineRecipes = InstallContentHook(machineRecipes, "EnableMachineRecipes", "MACHINE_RECIPES",
                     () => InstallContentHookPatches(machineRecipes,
                         patches => MachineRecipeResources.Install(patches, message => Logger.LogWarning(message)),
@@ -861,7 +866,7 @@ namespace Sevo.Framework.Runtime
                 Logger.LogInfo("Assembly diagnostic MVID="+status.AssemblyMvid+"; no identity admission gate. Mode="+status.Mode);
                 status.Capabilities=capabilities.Values.Concat(new[]{functionalCapability,functionalVisualsCapability,gateCapability,attachmentCapability,
                     visualCapability,materialCapability,paintCapability,repeatCapability,blockRepeatCapability,defaultPaintCapability,modularCapability,
-                    codexCapability, items, itemCodex, itemVisuals, tintedItemSurface, machineRecipes, multiIoMachines, gathering, recipes, researchUnlockGates, fluids, oreGeneration, oreScanner, oreDiscovery, resourceFieldSurvey, terrainDepositScanner, terrainDepositNativeHighlights, terrainMaterials,
+                    codexCapability, items, itemCodex, itemVisuals, tintedItemSurface, customItemMaterials, machineRecipes, multiIoMachines, gathering, recipes, researchUnlockGates, fluids, oreGeneration, oreScanner, oreDiscovery, resourceFieldSurvey, terrainDepositScanner, terrainDepositNativeHighlights, terrainMaterials,
                     bodyEnvironment, atmosphereSampling, atmospherePositionSampling, atmosphereObservers, terrainTextureOverrides, terrainMaterialRegistration, celestialLayout, galaxyCatalogPreview, galaxyCatalogPublication, terrainPlacement, terrainRadialPlacement, terrainAuthoredSurfacePlacement, terrainMiningDrops, planetTerrainGeneration, asteroidTerrainGeneration, storageConnectors, flushStoragePlacement, selectablePassThrough, nativeBlockVariants, contextActions, inventoryViews, worldSurfaceQuery, terrainAnchors, terrainAnchorAttachments, gridRecovery, wreckClaim, stockWreckClaim, terrainEdits, asteroidTerrainEdits, seatedPoseTargets, dismountPoses, blockAssemblies, shipyardAssemblyEligibility, machineWorkRateModifiers, transferLinks, gridPhysics, gridPointMotion, passivePivots, articulatedHitches, sublightControl, preparedSublightControl, unpilotedSublightControl, cameraView, mechanismPaths, connectedRails, stockRailTools, gridAttachments, gridDestruction, navigationMarkers, persistentWaypoints, persistentWaypointMap, navigationTargets, logicOutputs, vehicleControl, waypointFlight, paintTools, keybinds, modalMenus, shipInteraction, dynamicBlockVisuals, dynamicBlockLights, blockParticles, blockInspection, physicalWiring, storageTransportPipeline, interactiveDisplays})
                     .Concat(stationCapabilities)
                     .Select(result=>new StatusCapability{Name=result.Name,Available=result.Available,Reason=result.Reason}).ToArray();

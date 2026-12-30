@@ -89,6 +89,28 @@ namespace Sevo.Framework.Runtime
             }
         }
 
+        public static CapabilityResult EvaluateCustomItemMaterials(ModuleDefinition module)
+        {
+            const string capability = "customItemMaterials";
+            try
+            {
+                if (!EnumCode(module, "Game.WorldPropRenderType", "diffuseWithAlphaEmissive", 1)
+                    || !EnumCode(module, "World.WorldPropCommon/WorldPropId", "component_construction", (int)World.WorldPropCommon.WorldPropId.component_construction))
+                    throw new InvalidOperationException("Native diffuse-emissive item material mode or donor ID changed.");
+                var awake = RequireItemMethod(module, "ResourcesLoader", "Awake", false, "System.Void");
+                bool hasDiffuse = awake.Body.Instructions.Any(i => i.OpCode.Code == Code.Ldstr && Equals(i.Operand, "WORLD_PROPS_DIFFUSE_TEX"));
+                bool hasNormal = awake.Body.Instructions.Any(i => i.OpCode.Code == Code.Ldstr && Equals(i.Operand, "WORLD_PROPS_NORMAL_TEX"));
+                bool hasSpec = awake.Body.Instructions.Any(i => i.OpCode.Code == Code.Ldstr && Equals(i.Operand, "WORLD_PROPS_SPECULAR_TEX"));
+                if (!hasDiffuse || !hasNormal || !hasSpec)
+                    throw new InvalidOperationException("Native WORLD_PROPS_* global texture array bindings changed.");
+                return new CapabilityResult(capability, true, "Native world-item texture arrays and diffuseWithAlphaEmissive mode validated.");
+            }
+            catch (Exception exception)
+            {
+                return new CapabilityResult(capability, false, exception.Message);
+            }
+        }
+
         private static bool EnumCode(ModuleDefinition module, string type, string member, int value) =>
             module.GetType(type) is { IsEnum: true } definition
             && definition.Fields.Any(field => field.Name == member && field.HasConstant

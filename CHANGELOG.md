@@ -1,5 +1,10 @@
 # Starship Keel changelog
 
+## 0.2.10
+
+- `ItemVisualDefinition` / `ItemVisualResources`: add `ItemSurfaceMode.CustomMaterials`, `ItemVisualMaterial` (solid color or readable 256x256 albedo texture, optional tint multiplier, metallic, smoothness, emission, alpha-masked emission, and optional normal map defaulting to a flat tangent-space normal), and `ContractAudit.EvaluateCustomItemMaterials`. Expands `WORLD_PROPS_DIFFUSE_TEX`, `WORLD_PROPS_NORMAL_TEX`, and `WORLD_PROPS_SPECULAR_TEX` once per session using `Graphics.CopyTexture` with material deduplication and applies a shared flat normal slice to `TintedSmooth` items so stock ingot normal maps no longer distort custom item meshes.
+- `StorageConnectorRegistration`: add `CustomStorageConnectorOptions` and `RegisterCustomConnector` for multi-port (1..6) custom-geometry native `BrickPipe` connectors with optional `AddToTemplateMultiShapes` and a `StorageConnectionLogic.SetColor` guard skipping zero `pixelDataId` writes.
+
 ## 0.2.9
 
 - `InteractiveDisplayService`: detect the thinnest brick-local axis of the resized `CommandDisplay` mesh (`+Y` for horizontal/rotated `SCREEN_FLAT` panels, `+X` for X-thin panels, `+Z` for upright wall monitors like `SCREEN_LARGE` / `SCREEN_MEDIUM`) so linked interactive touchscreens map cleanly onto every native display shape. Select `480x270` canvas resolution for panels wider than `1.2 m` or taller than `1.0 m`.
