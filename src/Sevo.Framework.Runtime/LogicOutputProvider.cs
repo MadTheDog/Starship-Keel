@@ -99,7 +99,16 @@ namespace Sevo.Framework.Runtime
         {
             var output = Resolve(context);
             if (output == null) return false;
-            output.Signal.Set(active ? 1f : 0f);
+            float level = active ? 1f : 0f;
+            output.Signal.Set(level);
+            if (PhysicalWiringService.IsAvailable && output.targets.Count > 0)
+            {
+                foreach (var link in output.targets.Items)
+                {
+                    if (link.Command is CommandIndicator indicator && !indicator.IsRemoved)
+                        indicator.Activate(false, null, level);
+                }
+            }
             return true;
         }
 
@@ -163,7 +172,7 @@ namespace Sevo.Framework.Runtime
     }
 
     /// <summary>The native command backing a declared logic output block.</summary>
-    public sealed class KeelLogicOutputCommand : KeelFunctionalCommand, ICommandEventStateProvider
+    public sealed class KeelLogicOutputCommand : KeelFunctionalCommand, ICommandEventStateProvider, ICommandDisplayableStateSource
     {
         [CommandStateData.CommandStateDataField("Keel Signal", (EventId)LogicOutputProvider.SignalEventId)]
         public CommandStateData Signal;
@@ -176,8 +185,14 @@ namespace Sevo.Framework.Runtime
 
         private int lastPulseFrame = -1;
         public EventTextureId EventTextureId => default;
+        public CommandStateData StateDataDefaultPercent => Value;
+        public DisplayableStateAggregationType DisplayableStateAggregationType => DisplayableStateAggregationType.singleSourceOnly;
+        public float DisplayableStateAggregationWeight => 1f;
         public override bool CanBeLinkSource => LogicOutputProvider.IsAvailable && FunctionalCommandState.IsSolo && HasOutputs;
-        public override bool CanLinkToCommand(ICommand target) => CanBeLinkSource && target is CommandEventGate;
+        public override bool CanLinkToCommand(ICommand target) =>
+            CanBeLinkSource && (target is CommandEventGate
+                || (PhysicalWiringService.IsAvailable && (target is CommandGauge || target is CommandIndicator))
+                || (InteractiveDisplayService.IsAvailable && target is CommandDisplay));
         internal bool HasOutputs => IsLive(Signal) && IsLive(Pulse) && IsLive(Value);
 
         protected override void OnInitialize(BrickIds ids, bool onLoad, object[] args)

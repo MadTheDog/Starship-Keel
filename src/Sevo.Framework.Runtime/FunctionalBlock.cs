@@ -4,6 +4,8 @@ using System.Reflection;
 using Game;
 using HarmonyLib;
 using Sevo.Framework.Sdk;
+using UnityEngine;
+using UnityEngine.Rendering;
 using VoxelEngine;
 
 namespace Sevo.Framework.Runtime
@@ -47,18 +49,24 @@ namespace Sevo.Framework.Runtime
     internal sealed class FunctionalBinding
     {
         public FunctionalBinding(string key, int id, Func<FunctionalBlockContext, FunctionalBlockBehavior> factory,
-            IReadOnlyCollection<string>? compatibleAttachmentKeys = null)
+            IReadOnlyCollection<string>? compatibleAttachmentKeys = null,
+            bool allowMultipleInputs = false,
+            bool allowManualActivation = false)
         {
             Key = key;
             Id = id;
             Factory = factory;
             CompatibleAttachmentKeys = compatibleAttachmentKeys;
+            AllowMultipleInputs = allowMultipleInputs;
+            AllowManualActivation = allowManualActivation;
         }
 
         public string Key { get; }
         public int Id { get; }
         public Func<FunctionalBlockContext, FunctionalBlockBehavior> Factory { get; }
         public IReadOnlyCollection<string>? CompatibleAttachmentKeys { get; }
+        public bool AllowMultipleInputs { get; }
+        public bool AllowManualActivation { get; }
     }
 
     internal interface IFunctionalCommand
@@ -75,16 +83,30 @@ namespace Sevo.Framework.Runtime
     public partial class KeelFunctionalCommand : Command, ICommandOnEntityInitializedCallback, IFunctionalCommand
     {
         internal static bool Enabled { get; set; }
+        private readonly BlockInspectionService.KeelGizmoSummaryDto gizmoDto = new BlockInspectionService.KeelGizmoSummaryDto();
+        private readonly BlockInspectionReport gizmoReport = new BlockInspectionReport();
         private FunctionalCommandState FunctionalState { get; }
         FunctionalCommandState IFunctionalCommand.FunctionalState => FunctionalState;
 
         public KeelFunctionalCommand() => FunctionalState = new FunctionalCommandState(this);
         public override bool CanBeLinkSource => false;
         public override bool CanBeLinkTarget => true;
-        public override bool AllowMultipleInputs => false;
-        public override bool CanActivateManually(PlayerCommandManager playerManager) => false;
+        public override bool AllowMultipleInputs => FunctionalState.Binding?.AllowMultipleInputs == true;
+        public override bool CanActivateManually(PlayerCommandManager playerManager) =>
+            FunctionalState.Binding?.AllowManualActivation == true && FunctionalState.CanRun;
         public override bool CanBeLinkTargetFromCommand(ICommand predecessor) =>
             FunctionalCommandState.SupportsSource(predecessor);
+
+        public override object? GetGizmo(CommandBuffer commandBuffer)
+        {
+            if (!BlockInspectionService.IsAvailable || !FunctionalState.CanRun)
+                return null;
+            gizmoReport.Clear();
+            if (!FunctionalState.PopulateInspection(gizmoReport) || !gizmoReport.HasContent)
+                return null;
+            gizmoDto.Summary = gizmoReport.BuildText();
+            return gizmoDto;
+        }
 
         protected override void OnInitialize(BrickIds ids, bool onLoad, object[] args)
         {
@@ -96,7 +118,28 @@ namespace Sevo.Framework.Runtime
         public void OnEntityInitialized(bool onLoad) => FunctionalState.Start();
 
         // Native Activate also carries pulses and manual actions. Source hooks distinguish held levels.
-        public override void Activate(bool manualActivation, PlayerCommandManager playerManager, float state) { }
+        public override void Activate(bool manualActivation, PlayerCommandManager playerManager, float state)
+        {
+            if (!manualActivation || FunctionalState.Binding?.AllowManualActivation != true || !FunctionalState.CanRun)
+                return;
+            Vector3 localHit = Vector3.zero;
+            try
+            {
+                if (playerManager != null)
+                {
+                    var ray = playerManager.GetComponent<PlayerActions>()?.ActionRay ?? default;
+                    if (ray.direction.sqrMagnitude > 1e-6f)
+                    {
+                        var worldPos = brickCoord.WorldPosition;
+                        float t = Mathf.Max(0f, Vector3.Dot(worldPos - ray.origin, ray.direction));
+                        var hitWorld = ray.origin + ray.direction * t;
+                        localHit = brickCoord.TransformData.WorldToLocal(hitWorld) - brickCoord.brickData.Position;
+                    }
+                }
+            }
+            catch { }
+            FunctionalState.NotifyManualActivate(localHit);
+        }
 
         public override void OnPredecessorAdded(ICommand predecessor, bool onLoad, bool onInit)
         {
@@ -141,6 +184,24 @@ namespace Sevo.Framework.Runtime
             foreach (var sink in sinks) sink.SetInputFrom(source,enabled,verifiedGateLevel);
         }
 
+        internal static void DeliverPulse(Command source)
+        {
+            if (!Enabled || !FunctionalCommandState.IsSolo || source.targets.Count == 0) return;
+            var sinks = new List<FunctionalCommandState>();
+            foreach (var link in source.targets.Items)
+                if (link.Command is IFunctionalCommand sink) sinks.Add(sink.FunctionalState);
+            foreach (var sink in sinks) sink.EmitPulseFrom(source);
+        }
+
+        internal static void DeliverAnalog(Command source, float normalizedValue)
+        {
+            if (!Enabled || !FunctionalCommandState.IsSolo || source.targets.Count == 0) return;
+            var sinks = new List<FunctionalCommandState>();
+            foreach (var link in source.targets.Items)
+                if (link.Command is IFunctionalCommand sink) sinks.Add(sink.FunctionalState);
+            foreach (var sink in sinks) sink.SetAnalogFrom(source, normalizedValue);
+        }
+
         public override void OnDestroy(BrickUnspawnMode mode)
         {
             try { FunctionalState.Stop(); }
@@ -165,6 +226,7 @@ namespace Sevo.Framework.Runtime
     {
         private static readonly HashSet<FunctionalCommandState> Live = new HashSet<FunctionalCommandState>();
         private readonly Func<IReadOnlyList<WeaponAttachmentSlot>>? attachmentSlots;
+        private readonly HashSet<Command> activeSustainedSources = new HashSet<Command>();
         private FunctionalBlockContext? context;
         private FunctionalBlockLifetime<FunctionalBlockContext>? lifetime;
         private bool fromLoad;
@@ -194,8 +256,16 @@ namespace Sevo.Framework.Runtime
         internal IReadOnlyList<WeaponAttachmentSlot> GetAttachmentSlots() =>
             attachmentSlots != null && CanRun ? attachmentSlots() : Array.Empty<WeaponAttachmentSlot>();
 
-        internal static bool SupportsSource(ICommand predecessor) =>
-            predecessor != null && (predecessor.GetType() == typeof(CommandSwitch) || FunctionalEventGate.IsSource(predecessor));
+        internal static bool SupportsSource(ICommand predecessor)
+        {
+            if (predecessor == null) return false;
+            var t = predecessor.GetType();
+            if (t == typeof(CommandSwitch) || FunctionalEventGate.IsSource(predecessor))
+                return true;
+            if (PhysicalWiringService.IsAvailable && (t == typeof(CommandButton) || t == typeof(CommandManualController)))
+                return true;
+            return false;
+        }
 
         internal void Initialize(bool onLoad, object[] args)
         {
@@ -204,6 +274,7 @@ namespace Sevo.Framework.Runtime
             Binding = binding;
             fromLoad = onLoad;
             gateWaitingForLow = onLoad;
+            activeSustainedSources.Clear();
         }
 
         internal void Start()
@@ -223,6 +294,26 @@ namespace Sevo.Framework.Runtime
             created.Start(fromLoad);
         }
 
+        internal bool PopulateInspection(BlockInspectionReport report)
+        {
+            if (lifetime?.Behavior is not IBlockInspectionProvider provider) return false;
+            provider.PopulateInspection(report);
+            return report.HasContent;
+        }
+
+        internal bool TryReadDeviceFields(IDictionary<string, string> destination)
+        {
+            if (lifetime?.Behavior is not IBlockDeviceFieldProvider provider) return false;
+            provider.ReadDeviceFields(destination);
+            return true;
+        }
+
+        internal bool TryWriteDeviceField(string fieldName, string value)
+        {
+            if (lifetime?.Behavior is not IBlockDeviceFieldProvider provider) return false;
+            return provider.TryWriteDeviceField(fieldName, value);
+        }
+
         internal void PredecessorAdded(ICommand predecessor, bool onLoad, bool onInit)
         {
             if (onLoad || onInit) return;
@@ -231,7 +322,24 @@ namespace Sevo.Framework.Runtime
                 SetInputFrom(source, source.State == 1f);
         }
 
-        internal void PredecessorRemoved() => lifetime?.SetSustainedInput(false);
+        internal void PredecessorRemoved()
+        {
+            if (Binding?.AllowMultipleInputs != true)
+            {
+                activeSustainedSources.Clear();
+                lifetime?.SetSustainedInput(false);
+                return;
+            }
+            activeSustainedSources.RemoveWhere(s => s == null || s.IsRemoved || !HasPredecessor(s));
+            lifetime?.SetSustainedInput(activeSustainedSources.Count > 0);
+        }
+
+        private bool HasPredecessor(Command source)
+        {
+            foreach (var link in Command.predecessors.Items)
+                if (ReferenceEquals(link.Command, source)) return true;
+            return false;
+        }
 
         internal void SetInputFrom(Command source, bool enabled, bool verifiedGateLevel = false)
         {
@@ -241,19 +349,56 @@ namespace Sevo.Framework.Runtime
                 Stop();
                 return;
             }
+            bool multi = Binding?.AllowMultipleInputs == true;
             var links = Command.predecessors;
-            if (links.Count != 1 || !ReferenceEquals(links.Command, source) || source.parentEntity != Command.parentEntity) return;
+            if (!multi)
+            {
+                if (links.Count != 1 || !ReferenceEquals(links.Command, source) || source.parentEntity != Command.parentEntity) return;
+                if (verifiedGateLevel && !source.IsRemoved && gateWaitingForLow)
+                {
+                    if (enabled) return;
+                    gateWaitingForLow = false;
+                }
+                lifetime.SetSustainedInput(enabled && !source.IsRemoved);
+                return;
+            }
+
+            if (source.parentEntity != Command.parentEntity || !HasPredecessor(source)) return;
             if (verifiedGateLevel && !source.IsRemoved && gateWaitingForLow)
             {
                 if (enabled) return;
                 gateWaitingForLow = false;
             }
-            lifetime.SetSustainedInput(enabled && !source.IsRemoved);
+            if (enabled && !source.IsRemoved) activeSustainedSources.Add(source);
+            else activeSustainedSources.Remove(source);
+            activeSustainedSources.RemoveWhere(s => s == null || s.IsRemoved || !HasPredecessor(s));
+            lifetime.SetSustainedInput(activeSustainedSources.Count > 0);
+        }
+
+        internal void EmitPulseFrom(Command source)
+        {
+            if (lifetime == null || !CanRun) return;
+            if (source.parentEntity != Command.parentEntity || !HasPredecessor(source)) return;
+            lifetime.EmitPulseInput();
+        }
+
+        internal void SetAnalogFrom(Command source, float normalizedValue)
+        {
+            if (lifetime == null || !CanRun) return;
+            if (source.parentEntity != Command.parentEntity || !HasPredecessor(source)) return;
+            lifetime.SetAnalogInput(normalizedValue);
+        }
+
+        internal void NotifyManualActivate(Vector3 localHit)
+        {
+            if (lifetime == null || !CanRun) return;
+            lifetime.NotifyManualActivate(localHit.x, localHit.y, localHit.z);
         }
 
         internal void Stop()
         {
             LogicOutputProvider.Reset(Command);
+            activeSustainedSources.Clear();
             var existing = lifetime;
             lifetime = null;
             Binding = null;

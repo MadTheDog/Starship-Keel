@@ -303,7 +303,7 @@ namespace Sevo.Framework.Runtime
         public bool Left { get; }
     }
 
-    /// <summary>Optional visual, compound collider, grid/resize, placement gizmo, and Codex category settings for managed blocks.</summary>
+    /// <summary>Optional visual, compound collider, grid/resize, placement gizmo, physical wiring, and Codex category settings for managed blocks.</summary>
     public sealed class FunctionalBlockOptions
     {
         public string? CodexCategory { get; set; }
@@ -312,5 +312,9 @@ namespace Sevo.Framework.Runtime
         public BlockGridOptions? Grid { get; set; }
         public BlockRepeatVisualOptions? RepeatVisual { get; set; }
         public BlockPlacementGizmoOptions? PlacementGizmo { get; set; }
+        /// <summary>When true, accepts multiple same-entity switches, event gates, buttons, and sliders simultaneously (OR-aggregated sustained level).</summary>
+        public bool AllowMultipleInputs { get; set; }
+        /// <summary>When true, allows direct manual activation ([E]/[F]) and invokes FunctionalBlockBehavior.OnManualActivate with local hit coordinates.</summary>
+        public bool AllowManualActivation { get; set; }
     }
 }

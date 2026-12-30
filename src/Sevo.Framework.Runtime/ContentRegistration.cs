@@ -90,7 +90,8 @@ namespace Sevo.Framework.Runtime
             if(options==null) throw new ArgumentNullException(nameof(options));
             var category=options.CodexCategory==null ? null : RequireCodexCategory(options.CodexCategory);
             RegisterPrepared(ownerId,localName,revision,displayName,selectTemplate,behaviorFactory,null,ContentKind.Functional,
-                codexCategory:category,selectBlockVisual:options.SelectVisual,compoundCollider:options.Collider,gridOptions:options.Grid,blockRepeat:options.RepeatVisual,placementGizmo:options.PlacementGizmo);
+                codexCategory:category,selectBlockVisual:options.SelectVisual,compoundCollider:options.Collider,gridOptions:options.Grid,blockRepeat:options.RepeatVisual,
+                allowMultipleInputs:options.AllowMultipleInputs,allowManualActivation:options.AllowManualActivation,placementGizmo:options.PlacementGizmo);
         }
 
         /// <summary>
@@ -208,7 +209,7 @@ namespace Sevo.Framework.Runtime
             string? repeatLocalName=null,Func<WeaponAttachmentVisual?>? selectRepeatVisual=null,bool modularSections=false,
             string? codexCategory=null,Func<BlockVisualDefinition?>? selectBlockVisual=null,
             CompoundColliderDefinition? compoundCollider=null,BlockGridOptions? gridOptions=null,BlockRepeatVisualOptions? blockRepeat=null,
-            BlockPlacementGizmoOptions? placementGizmo=null)
+            bool allowMultipleInputs=false,bool allowManualActivation=false,BlockPlacementGizmoOptions? placementGizmo=null)
         {
             if (string.IsNullOrWhiteSpace(displayName)) throw new ArgumentException("A display name is required.",nameof(displayName));
             if (selectTemplate==null) throw new ArgumentNullException(nameof(selectTemplate));
@@ -229,7 +230,7 @@ namespace Sevo.Framework.Runtime
                 if(kind==ContentKind.Attachment) return prepared.CreateAttachment(id,displayName,key,tab);
                 if(kind==ContentKind.PreparedBlock) return prepared.CreateOrdinaryBlock(id,displayName,tab);
                 if(kind==ContentKind.VisualPart) return prepared.CreateVisualPart(id,displayName);
-                var binding=new FunctionalBinding(key,id,behaviorFactory!,compatibleAttachmentKeys);
+                var binding=new FunctionalBinding(key,id,behaviorFactory!,compatibleAttachmentKeys,allowMultipleInputs,allowManualActivation);
                 return prepared.Create(id,displayName,binding,tab);
             },()=>
             {

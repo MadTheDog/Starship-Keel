@@ -364,5 +364,6 @@ checks += FluidHookTests.Run();
 checks += OreGenerationTests.Run();
 checks += DynamicVisualTests.Run();
 checks += DynamicContractCompatibilityTests.Run();
+checks += Keel027CapabilitiesTests.Run();
 using (var recipeGame = AssemblyDefinition.ReadAssembly(".refs/game/Assembly-CSharp.dll")) RecipeAuditTests.Run(recipeGame.MainModule);
 Console.WriteLine($"{checks} checks passed");

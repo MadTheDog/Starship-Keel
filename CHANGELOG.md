@@ -1,5 +1,12 @@
 # Starship Keel changelog
 
+## 0.2.7
+
+- Add `BlockInspectionService`, `BlockInspectionReport`, `IBlockInspectionProvider`, and `IBlockDeviceFieldProvider` with per-feature `blockInspection` audit so both Keel functional blocks (`Command.GetGizmo`) and native/command blocks (`RegisterInspector` via `UI_BrickGizmoDisplay` / `ActionLink`) can publish Link Tool telemetry, metrics, checklists, and device fields.
+- Expand physical wiring (`physicalWiring` audit, `PhysicalWiringService`): add optional `OnPulseInput()`, `OnAnalogInput(float)`, and `OnManualActivate(float, float, float)` on `FunctionalBlockBehavior`; add `AllowMultipleInputs` and `AllowManualActivation` on `FunctionalBlockOptions`; accept `CommandButton` and `CommandManualController` links; implement `ICommandDisplayableStateSource` on `KeelLogicOutputCommand` and allow linking to `CommandGauge`, `CommandIndicator`, and `CommandDisplay`.
+- Add `StorageTransportPipeline` (`storageTransportPipeline` audit, opt-in via `EnableStorageTransportPipeline` / `SEVO_KEEL_EXPERIMENTAL_STORAGE_TRANSPORT=1`) over the single-caller `StorageJobs.ScheduleFromGraph(JobHandle)` entry point with safe fallback to stock Burst `TransferJob`.
+- Add `InteractiveDisplayService` (`interactiveDisplays` audit) and software-rasterized `InteractiveDisplayCanvas` for linked native `CommandDisplay` screens with crosshair `[F]` touch input (adapted from JustNeutral0/StarshipEVO-EvoCore, MIT License; see `THIRD-PARTY-NOTICES.md`).
+
 ## 0.2.6
 
 - Share custom voxel rows and paired atlas layers across visuals. Only triangle-referenced slots consume the session budget of up to 256 extra layers per atlas.

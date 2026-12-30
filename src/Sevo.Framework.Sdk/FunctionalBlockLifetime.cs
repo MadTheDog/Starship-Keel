@@ -20,6 +20,8 @@ namespace Sevo.Framework.Sdk
         private bool requestedActive;
         private bool dispatching;
 
+        internal FunctionalBlockBehavior? Behavior => stage == Stage.Running ? behavior : null;
+
         internal FunctionalBlockLifetime(TContext context, Func<TContext, FunctionalBlockBehavior> factory,
             Action<Exception> report)
         {
@@ -58,6 +60,25 @@ namespace Sevo.Framework.Sdk
                     behavior!.OnSustainedInput(active);
                 }
             });
+        }
+
+        internal void EmitPulseInput()
+        {
+            if (stage != Stage.Running || dispatching || behavior == null) return;
+            Dispatch(() => behavior!.OnPulseInput());
+        }
+
+        internal void SetAnalogInput(float normalizedValue)
+        {
+            if (stage != Stage.Running || dispatching || behavior == null || !float.IsFinite(normalizedValue)) return;
+            float clamped = normalizedValue < 0f ? 0f : (normalizedValue > 1f ? 1f : normalizedValue);
+            Dispatch(() => behavior!.OnAnalogInput(clamped));
+        }
+
+        internal void NotifyManualActivate(float localX, float localY, float localZ)
+        {
+            if (stage != Stage.Running || dispatching || behavior == null) return;
+            Dispatch(() => behavior!.OnManualActivate(localX, localY, localZ));
         }
 
         internal void Stop()

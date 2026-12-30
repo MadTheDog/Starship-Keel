@@ -12,7 +12,7 @@ using Sevo.Framework.Sdk;
 
 namespace Sevo.Framework.Runtime
 {
-    [BepInPlugin(Id,"Starship Keel","0.2.6")]
+    [BepInPlugin(Id,"Starship Keel","0.2.7")]
     public sealed class Plugin : BaseUnityPlugin
     {
         public const string Id="local.sevo.modplatform";
@@ -166,6 +166,10 @@ namespace Sevo.Framework.Runtime
                 CapabilityResult dynamicBlockVisuals;
                 CapabilityResult dynamicBlockLights;
                 CapabilityResult blockParticles;
+                CapabilityResult blockInspection;
+                CapabilityResult physicalWiring;
+                CapabilityResult storageTransportPipeline;
+                CapabilityResult interactiveDisplays;
                 using(var metadata=AssemblyDefinition.ReadAssembly(game.Location))
                 {
                     status.AssemblyMvid=metadata.MainModule.Mvid.ToString("D");
@@ -276,6 +280,10 @@ namespace Sevo.Framework.Runtime
                     dynamicBlockVisuals = ContractAudit.EvaluateDynamicBlockVisuals(metadata.MainModule);
                     dynamicBlockLights = ContractAudit.EvaluateDynamicBlockLights(metadata.MainModule);
                     blockParticles = ContractAudit.EvaluateBlockParticles(metadata.MainModule);
+                    blockInspection = ContractAudit.EvaluateBlockInspection(metadata.MainModule);
+                    physicalWiring = ContractAudit.EvaluatePhysicalWiring(metadata.MainModule);
+                    storageTransportPipeline = ContractAudit.EvaluateStorageTransportPipeline(metadata.MainModule);
+                    interactiveDisplays = ContractAudit.EvaluateInteractiveDisplays(metadata.MainModule);
                     if(attachmentCapability.Available && !FunctionalStockTemplate.DiscoverReceiverTemplates(metadata.MainModule))
                         attachmentCapability=new CapabilityResult(attachmentCapability.Name,false,"No native side-slot receiver layout was found.");
                 }
@@ -794,6 +802,23 @@ namespace Sevo.Framework.Runtime
                     () => InstallContentHookPatches(shipInteraction,
                         patches => ShipInteractionService.Install(patches, message => Logger.LogWarning(message)),
                         ShipInteractionService.Disable));
+                blockInspection = InstallClientService(blockInspection,
+                    () => InstallContentHookPatches(blockInspection,
+                        patches => BlockInspectionService.Install(patches, message => Logger.LogWarning(message)),
+                        BlockInspectionService.Disable));
+                physicalWiring = InstallClientService(physicalWiring,
+                    () => InstallContentHookPatches(physicalWiring,
+                        patches => PhysicalWiringService.Install(patches),
+                        PhysicalWiringService.Disable));
+                storageTransportPipeline = InstallContentHook(storageTransportPipeline,
+                    "EnableStorageTransportPipeline", "STORAGE_TRANSPORT",
+                    () => InstallContentHookPatches(storageTransportPipeline,
+                        patches => StorageTransportPipeline.Install(patches, message => Logger.LogWarning(message)),
+                        StorageTransportPipeline.Disable));
+                interactiveDisplays = InstallClientService(interactiveDisplays,
+                    () => InstallContentHookPatches(interactiveDisplays,
+                        patches => InteractiveDisplayService.Install(patches, message => Logger.LogWarning(message)),
+                        InteractiveDisplayService.Disable));
                 if (dynamicBlockVisuals.Available && !experimental)
                     dynamicBlockVisuals = new CapabilityResult(dynamicBlockVisuals.Name, false, "Requires managed experimental brick registration.");
                 var dynamicVisualsHook = new Harmony(Id + ".dynamicvisuals");
@@ -837,7 +862,7 @@ namespace Sevo.Framework.Runtime
                 status.Capabilities=capabilities.Values.Concat(new[]{functionalCapability,functionalVisualsCapability,gateCapability,attachmentCapability,
                     visualCapability,materialCapability,paintCapability,repeatCapability,blockRepeatCapability,defaultPaintCapability,modularCapability,
                     codexCapability, items, itemCodex, itemVisuals, tintedItemSurface, machineRecipes, multiIoMachines, gathering, recipes, researchUnlockGates, fluids, oreGeneration, oreScanner, oreDiscovery, resourceFieldSurvey, terrainDepositScanner, terrainDepositNativeHighlights, terrainMaterials,
-                    bodyEnvironment, atmosphereSampling, atmospherePositionSampling, atmosphereObservers, terrainTextureOverrides, terrainMaterialRegistration, celestialLayout, galaxyCatalogPreview, galaxyCatalogPublication, terrainPlacement, terrainRadialPlacement, terrainAuthoredSurfacePlacement, terrainMiningDrops, planetTerrainGeneration, asteroidTerrainGeneration, storageConnectors, flushStoragePlacement, selectablePassThrough, nativeBlockVariants, contextActions, inventoryViews, worldSurfaceQuery, terrainAnchors, terrainAnchorAttachments, gridRecovery, wreckClaim, stockWreckClaim, terrainEdits, asteroidTerrainEdits, seatedPoseTargets, dismountPoses, blockAssemblies, shipyardAssemblyEligibility, machineWorkRateModifiers, transferLinks, gridPhysics, gridPointMotion, passivePivots, articulatedHitches, sublightControl, preparedSublightControl, unpilotedSublightControl, cameraView, mechanismPaths, connectedRails, stockRailTools, gridAttachments, gridDestruction, navigationMarkers, persistentWaypoints, persistentWaypointMap, navigationTargets, logicOutputs, vehicleControl, waypointFlight, paintTools, keybinds, modalMenus, shipInteraction, dynamicBlockVisuals, dynamicBlockLights, blockParticles})
+                    bodyEnvironment, atmosphereSampling, atmospherePositionSampling, atmosphereObservers, terrainTextureOverrides, terrainMaterialRegistration, celestialLayout, galaxyCatalogPreview, galaxyCatalogPublication, terrainPlacement, terrainRadialPlacement, terrainAuthoredSurfacePlacement, terrainMiningDrops, planetTerrainGeneration, asteroidTerrainGeneration, storageConnectors, flushStoragePlacement, selectablePassThrough, nativeBlockVariants, contextActions, inventoryViews, worldSurfaceQuery, terrainAnchors, terrainAnchorAttachments, gridRecovery, wreckClaim, stockWreckClaim, terrainEdits, asteroidTerrainEdits, seatedPoseTargets, dismountPoses, blockAssemblies, shipyardAssemblyEligibility, machineWorkRateModifiers, transferLinks, gridPhysics, gridPointMotion, passivePivots, articulatedHitches, sublightControl, preparedSublightControl, unpilotedSublightControl, cameraView, mechanismPaths, connectedRails, stockRailTools, gridAttachments, gridDestruction, navigationMarkers, persistentWaypoints, persistentWaypointMap, navigationTargets, logicOutputs, vehicleControl, waypointFlight, paintTools, keybinds, modalMenus, shipInteraction, dynamicBlockVisuals, dynamicBlockLights, blockParticles, blockInspection, physicalWiring, storageTransportPipeline, interactiveDisplays})
                     .Concat(stationCapabilities)
                     .Select(result=>new StatusCapability{Name=result.Name,Available=result.Available,Reason=result.Reason}).ToArray();
                 Logger.LogInfo(functionalCapability.Name+": "+functionalCapability.Reason);
@@ -1437,6 +1462,7 @@ namespace Sevo.Framework.Runtime
             if(KeelFunctionalCommand.Enabled) KeelFunctionalCommand.StopOutsideSolo();
             WreckClaimService.Tick();
             AtmosphereObservers.Tick();
+            InteractiveDisplayService.Tick();
             // Wait until the resource loader returns to the player loop. JIT-compiling native interaction
             // methods can initialize UI and crafting types that require fully allocated game resources.
             if(awaitingAttachmentInteraction && pendingAttachmentGame!=null && pendingAttachmentCapability!=null)
@@ -1476,6 +1502,7 @@ namespace Sevo.Framework.Runtime
             var plugin=instance; if(plugin==null) return;
             StopFunctionalCommands();
             DynamicBlockVisualService.ResetSession();
+            InteractiveDisplayService.ResetSession();
             plugin.EnsureNotFailed(); plugin.status.ResourcesReady=false; plugin.resourceChecksPassed=false;
             plugin.status.Reason="Native resource reload started; awaiting readiness validation.";
             if(plugin.experimental) plugin.registration?.VerifyOwnership();
@@ -1486,6 +1513,7 @@ namespace Sevo.Framework.Runtime
             if(instance==null) return;
             StopFunctionalCommands();
             DynamicBlockVisualService.ResetSession();
+            InteractiveDisplayService.ResetSession();
             MachineAssemblyModifierService.ResetWorld();
             instance.status.ResourcesReady=false; instance.resourceChecksPassed=false;
             if(!instance.status.Failed) instance.status.Reason="Native resources are being released; resource readiness cleared.";
