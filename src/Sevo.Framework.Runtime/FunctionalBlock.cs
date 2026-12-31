@@ -135,10 +135,17 @@ namespace Sevo.Framework.Runtime
 
         public void OnEntityInitialized(bool onLoad) => FunctionalState.Start();
 
-        // Native Activate also carries pulses and manual actions. Source hooks distinguish held levels.
+        // Native Activate carries manual actions and non-manual logic activations from stock Logic Gates, Timers, Delays, Relays, Sensors, etc.
         public override void Activate(bool manualActivation, PlayerCommandManager playerManager, float state)
         {
-            if (!manualActivation || FunctionalState.Binding?.AllowManualActivation != true || !FunctionalState.CanRun)
+            if (!FunctionalState.CanRun)
+                return;
+            if (!manualActivation)
+            {
+                FunctionalState.SyncGenericLogicInputs(state);
+                return;
+            }
+            if (FunctionalState.Binding?.AllowManualActivation != true)
                 return;
             Vector3 localHit = Vector3.zero;
             try
@@ -286,7 +293,17 @@ namespace Sevo.Framework.Runtime
                 return true;
             if (PhysicalWiringService.IsAvailable && (t == typeof(CommandButton) || t == typeof(CommandManualController) || predecessor is IFunctionalCommand))
                 return true;
-            return false;
+            // Allow any stock or modded logic source (AND/OR/NOT/XOR Gates, Timers, Delays, Sequencers, Sensors, Relays, EvoCore, etc.).
+            return predecessor is Command cmd && cmd.CanBeLinkSource;
+        }
+
+        private static bool IsDedicatedHookSource(ICommand cmd)
+        {
+            var t = cmd.GetType();
+            return t == typeof(CommandSwitch)
+                || FunctionalEventGate.IsSource(cmd)
+                || t == typeof(CommandButton)
+                || t == typeof(CommandManualController);
         }
 
         internal void Initialize(bool onLoad, object[] args)
@@ -373,6 +390,35 @@ namespace Sevo.Framework.Runtime
             if (FunctionalEventGate.IsSource(predecessor)) gateWaitingForLow = false;
             if (predecessor is CommandSwitch source && source.GetType() == typeof(CommandSwitch))
                 SetInputFrom(source, source.State == 1f);
+            else if (predecessor is Command genericCmd && !IsDedicatedHookSource(genericCmd))
+                SyncGenericLogicInputs(genericCmd.State);
+        }
+
+        internal void SyncGenericLogicInputs(float activateState)
+        {
+            if (lifetime == null || !CanRun) return;
+            bool anyGeneric = false;
+            int genericCount = 0;
+            Command? singleGeneric = null;
+            foreach (var link in Command.predecessors.Items)
+            {
+                if (link.Command is Command cmd && !cmd.IsRemoved && !IsDedicatedHookSource(cmd))
+                {
+                    anyGeneric = true;
+                    genericCount++;
+                    singleGeneric = cmd;
+                    if (cmd.State > 0.5f) activeSustainedSources.Add(cmd);
+                    else activeSustainedSources.Remove(cmd);
+                }
+            }
+            if (!anyGeneric) return;
+            if (genericCount == 1 && singleGeneric != null)
+            {
+                if (activateState > 0.5f || singleGeneric.State > 0.5f) activeSustainedSources.Add(singleGeneric);
+                else activeSustainedSources.Remove(singleGeneric);
+            }
+            activeSustainedSources.RemoveWhere(s => s == null || s.IsRemoved || !HasPredecessor(s));
+            lifetime.SetSustainedInput(activeSustainedSources.Count > 0);
         }
 
         internal void PredecessorRemoved()
