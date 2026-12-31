@@ -180,7 +180,7 @@ namespace Sevo.Framework.Runtime
         [CommandStateData.CommandStateDataField("Keel Pulse", (EventId)LogicOutputProvider.PulseEventId)]
         public CommandStateData Pulse;
 
-        [CommandStateData.CommandStateDataField("Keel Value", (EventId)LogicOutputProvider.ValueEventId)]
+        [CommandStateData.CommandStateDataField("% Filled / Value", (EventId)LogicOutputProvider.ValueEventId)]
         public CommandStateData Value;
 
         private int lastPulseFrame = -1;

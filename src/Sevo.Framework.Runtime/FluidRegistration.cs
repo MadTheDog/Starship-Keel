@@ -4,6 +4,7 @@ using System.Linq;
 using System.Reflection;
 using Game;
 using HarmonyLib;
+using UI;
 using Manager;
 using Sevo.Framework.Sdk;
 using UnityEngine;
@@ -147,10 +148,107 @@ namespace Sevo.Framework.Runtime
                 __result = label;
         }
 
-        private static bool BeforeTankOptions(FuelCommon.FuelType ___fuelType)
+        private static bool BeforeTankOptions(StorageCommandData __instance, bool ___isCargo, FuelCommon.FuelType ___fuelType)
         {
-            // The stock dropdown indexes four built-in choices. A mod owns controls for a bound tank.
-            return !labels.ContainsKey(___fuelType);
+            if (___isCargo || !IsAvailable || active.Count == 0)
+                return !labels.ContainsKey(___fuelType);
+
+            try
+            {
+                var choices = new List<(FuelCommon.FuelType Id, string Label)>
+                {
+                    (FuelCommon.FuelType.hydrogen, "Hydrogen"),
+                    (FuelCommon.FuelType.oxygen, "Oxygen"),
+                    (FuelCommon.FuelType.water, "Water"),
+                    (FuelCommon.FuelType.none, "None")
+                };
+                foreach (var pair in active.Values.OrderBy(v => v.Definition.DisplayName, StringComparer.OrdinalIgnoreCase))
+                    choices.Add((pair.Id, pair.Definition.DisplayName));
+
+                var names = new List<string>(choices.Count);
+                int selectedIdx = 0;
+                for (int i = 0; i < choices.Count; i++)
+                {
+                    names.Add(choices[i].Label);
+                    if (choices[i].Id == ___fuelType)
+                        selectedIdx = i;
+                }
+
+                var saveData = __instance.GetSaveData();
+                var model = new KeelTankFluidConfigModel
+                {
+                    FluidNames = names,
+                    FluidIndex = selectedIdx,
+                    ShareOxygenToLifeSupport = saveData.shareOxygenToLifeSupport
+                };
+                var adapter = new KeelTankFluidAdapter(__instance, choices);
+                var winParams = new UI.UI_CommandGeneric.WindowsParams
+                {
+                    command = adapter,
+                    title = "Tank",
+                    brickCoordForLabel = __instance.brickCoord,
+                    storageId = 0,
+                    commandData = model
+                };
+                UI.UI_CommandGeneric.OpenConfig(winParams, false);
+                return false;
+            }
+            catch (Exception ex)
+            {
+                warn?.Invoke("FluidRegistration tank config fallback: " + ex.GetBaseException().Message);
+                return !labels.ContainsKey(___fuelType);
+            }
+        }
+
+        private sealed class KeelTankFluidConfigModel
+        {
+            [CommandCustomizableField("Fluid")]
+            public List<string> FluidNames { get; set; } = new List<string>();
+            public int FluidIndex { get; set; }
+
+            [CommandCustomizableFieldBool("Share Oxygen to Life Support", "On", "Off")]
+            public bool ShareOxygenToLifeSupport { get; set; }
+        }
+
+        private sealed class KeelTankFluidAdapter : ICommandGenericParamsEditable
+        {
+            private StorageCommandData target;
+            private readonly List<(FuelCommon.FuelType Id, string Label)> choices;
+
+            public float State { get => target.State; set => target.State = value; }
+            public bool CanBeLinkTarget => false;
+            public bool AllowMultipleInputs => false;
+            public BrickCoord brickCoord => target.brickCoord;
+            public CommandLinkData predecessors { get => target.predecessors; set => target.predecessors = value; }
+            public string OverTextIndirect => "Tank";
+            public int LastFrameCheckedForCircularLink { get => target.LastFrameCheckedForCircularLink; set => target.LastFrameCheckedForCircularLink = value; }
+
+            internal KeelTankFluidAdapter(StorageCommandData target, List<(FuelCommon.FuelType Id, string Label)> choices)
+            {
+                this.target = target;
+                this.choices = choices;
+            }
+
+            public bool CanBeLinkTargetFromCommand(ICommand predecessor) => false;
+            public void Activate(bool manualActivation, PlayerCommandManager playerManager, float state) => target.Activate(manualActivation, playerManager, state);
+            public void OnEdited() => target.OnEdited();
+            public void OnStateUpdated(bool onLoad) => target.OnStateUpdated(onLoad);
+            public void PushItself() => target.PushItself();
+
+            public void OnGenericParamsUpdated(object commandData, bool syncUpdate, bool onClose)
+            {
+                if (commandData is not KeelTankFluidConfigModel m) return;
+                int idx = Math.Max(0, Math.Min(choices.Count - 1, m.FluidIndex));
+                var chosenFluid = choices[idx].Id;
+                var save = target.GetSaveData();
+                if (save.fuelType != (int)chosenFluid)
+                {
+                    save.fuelType = (int)chosenFluid;
+                    save.volumeStored = 0f;
+                }
+                save.shareOxygenToLifeSupport = m.ShareOxygenToLifeSupport;
+                target.OnGenericParamsUpdated(save, syncUpdate, onClose);
+            }
         }
 
         private static void AfterCommands()
