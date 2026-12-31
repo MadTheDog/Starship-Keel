@@ -206,7 +206,7 @@ namespace Sevo.Framework.Runtime
             {
                 Signal.Register(CommandStateData.StateType.signal);
                 Pulse.Register(CommandStateData.StateType.pulse);
-                Value.Register(CommandStateData.StateType.value);
+                Value.Register(CommandStateData.StateType.percentage);
             }
             catch
             {
