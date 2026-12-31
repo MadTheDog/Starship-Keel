@@ -245,6 +245,8 @@ namespace Sevo.Framework.Runtime
                 {
                     save.fuelType = (int)chosenFluid;
                     save.volumeStored = 0f;
+                    if (labels.ContainsKey(chosenFluid))
+                        save.tankType = (int)FuelCommon.TankType.none;
                 }
                 save.shareOxygenToLifeSupport = m.ShareOxygenToLifeSupport;
                 target.OnGenericParamsUpdated(save, syncUpdate, onClose);

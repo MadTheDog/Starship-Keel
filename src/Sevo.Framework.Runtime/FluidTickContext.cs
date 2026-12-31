@@ -43,13 +43,29 @@ namespace Sevo.Framework.Runtime
             return float.IsFinite(litres) && litres >= 0f;
         }
 
-        /// <summary>Produces up to the requested volume in the bound tank and returns litres inserted.</summary>
+        /// <summary>Produces up to the requested volume in the bound (or empty unbound) tank and returns litres inserted.</summary>
         public float Produce(BrickCoord placement, string fluidKey, float litres)
         {
             if (!float.IsFinite(litres) || litres <= 0f
-                || !TryResolveTank(placement, fluidKey, out var fluid, out var tank, out var storage, out var context)
-                || !IsBound(storage, fluid))
+                || !TryResolveTank(placement, fluidKey, out var fluid, out var tank, out var storage, out var context))
                 return 0f;
+            if (!IsBound(storage, fluid))
+            {
+                // Auto-bind an empty unconfigured (FuelType.none) tank so connected fluid outputs can force fluid into it.
+                if (storage.fuelType == FuelCommon.FuelType.none && storage.currentVolume <= 0.01f && storage.transferMode == TransferMode.store)
+                {
+                    var save = tank.GetSaveData();
+                    save.fuelType = (int)fluid;
+                    save.tankType = (int)FuelCommon.TankType.none;
+                    save.volumeStored = 0f;
+                    tank.OnGenericParamsUpdated(save, false, false);
+                    storage = context.GetStorageData(tank.StorageId);
+                }
+                else
+                {
+                    return 0f;
+                }
+            }
             float before = FuelCommon.GetFuel(tank.StorageId, fluid, context);
             FuelCommon.FillTank(tank.StorageId, litres, fluid, context);
             return FuelCommon.GetFuel(tank.StorageId, fluid, context) - before;
@@ -113,6 +129,6 @@ namespace Sevo.Framework.Runtime
         }
 
         private static bool IsBound(StorageContainerData storage, FuelCommon.FuelType fluid) =>
-            storage.fuelType == fluid && storage.tankType == FuelCommon.TankType.none && storage.transferMode == TransferMode.store;
+            storage.fuelType == fluid && storage.transferMode == TransferMode.store;
     }
 }

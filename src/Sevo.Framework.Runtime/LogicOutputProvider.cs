@@ -100,13 +100,28 @@ namespace Sevo.Framework.Runtime
             var output = Resolve(context);
             if (output == null) return false;
             float level = active ? 1f : 0f;
+            bool changed = output.LastSignalLevel != level;
+            output.LastSignalLevel = level;
             output.Signal.Set(level);
-            if (PhysicalWiringService.IsAvailable && output.targets.Count > 0)
+            if (output.targets.Count > 0)
             {
+                if (changed)
+                    KeelFunctionalCommand.DeliverInput(output, active);
                 foreach (var link in output.targets.Items)
                 {
                     if (link.Command is CommandIndicator indicator && !indicator.IsRemoved)
+                    {
                         indicator.Activate(false, null, level);
+                    }
+                    else if (changed && link.Command is Command targetCmd && !targetCmd.IsRemoved
+                        && targetCmd is not CommandEventGate
+                        && targetCmd is not CommandGauge
+                        && targetCmd is not CommandDisplay
+                        && targetCmd is not IFunctionalCommand)
+                    {
+                        try { targetCmd.Activate(false, null, level); }
+                        catch { }
+                    }
                 }
             }
             return true;
@@ -184,6 +199,7 @@ namespace Sevo.Framework.Runtime
         public CommandStateData Value;
 
         private int lastPulseFrame = -1;
+        internal float LastSignalLevel = -1f;
         public EventTextureId EventTextureId => default;
         public CommandStateData StateDataDefaultPercent => Value;
         public DisplayableStateAggregationType DisplayableStateAggregationType => DisplayableStateAggregationType.singleSourceOnly;
@@ -191,8 +207,10 @@ namespace Sevo.Framework.Runtime
         public override bool CanBeLinkSource => LogicOutputProvider.IsAvailable && FunctionalCommandState.IsSolo && HasOutputs;
         public override bool CanLinkToCommand(ICommand target) =>
             CanBeLinkSource && (target is CommandEventGate
+                || target is IFunctionalCommand
                 || (PhysicalWiringService.IsAvailable && (target is CommandGauge || target is CommandIndicator))
-                || (InteractiveDisplayService.IsAvailable && target is CommandDisplay));
+                || (InteractiveDisplayService.IsAvailable && target is CommandDisplay)
+                || (target is Command cmd && cmd.CanBeLinkTarget));
         internal bool HasOutputs => IsLive(Signal) && IsLive(Pulse) && IsLive(Value);
 
         protected override void OnInitialize(BrickIds ids, bool onLoad, object[] args)
