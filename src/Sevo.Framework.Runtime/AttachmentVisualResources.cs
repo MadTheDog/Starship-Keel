@@ -104,8 +104,9 @@ namespace Sevo.Framework.Runtime
                 fallbackSlots = new int[palette.Count];
                 for (int index = 0; index < palette.Count; index++)
                 {
-                    int slot = palette[index]?.FallbackMaterialSlot ?? -1;
-                    if ((uint)slot >= materials.Length || !IsStaticOpaque(materials[slot],baked))
+                    var mat = palette[index];
+                    int slot = mat?.FallbackMaterialSlot ?? -1;
+                    if ((uint)slot >= materials.Length || (mat?.UseTemplateMaterial != true && !IsStaticOpaque(materials[slot],baked)))
                         throw new InvalidOperationException("A custom material does not declare a supported baked fallback slot.");
                     fallbackSlots[index] = slot;
                 }
