@@ -215,6 +215,8 @@ namespace Sevo.Framework.Runtime
                 VoxelMaterial Resolve(int index)
                 {
                     var source=materials[index];
+                    if(source.UseTemplateMaterial)
+                        return palette.Template.VoxelMaterials[source.FallbackMaterialSlot];
                     bool paintable=allowPaint && source.Paintable;
                     var row=CreateRow(palette.Template.VoxelMaterials[source.FallbackMaterialSlot],source,paintable);
                     var pixels=source.Texture?.GetPixels32(0);

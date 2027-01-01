@@ -37,9 +37,21 @@ namespace Sevo.Framework.Runtime
             UseAlphaAsEmissionMask=useAlphaAsEmissionMask;
         }
 
+        private VoxelVisualMaterial(int templateMaterialSlot,bool useTemplateMaterial)
+        {
+            FallbackMaterialSlot=templateMaterialSlot;
+            UseTemplateMaterial=useTemplateMaterial;
+            Paintable=false;
+        }
+
+        /// <summary>Reuses the selected stock template's native VoxelMaterial row verbatim (same texture, UV projection, Color Paint, and Material Paintability as the template block, consuming zero extra atlas slices).</summary>
+        public static VoxelVisualMaterial FromTemplateSlot(int templateMaterialSlot)
+            => new VoxelVisualMaterial(templateMaterialSlot,useTemplateMaterial:true);
+
         private VoxelVisualMaterial(VoxelVisualMaterial source,byte metallic,byte smoothness,Texture2D? map)
         {
             FallbackMaterialSlot=source.FallbackMaterialSlot;
+            UseTemplateMaterial=source.UseTemplateMaterial;
             Texture=source.Texture;
             Color=source.Color;
             Paintable=source.Paintable;
@@ -62,6 +74,7 @@ namespace Sevo.Framework.Runtime
         public byte Smoothness { get; }
         public Texture2D? SurfaceMap { get; }
         public int FallbackMaterialSlot { get; }
+        public bool UseTemplateMaterial { get; }
         public bool Paintable { get; }
         public byte Emission { get; }
         public bool UseAlphaAsEmissionMask { get; }
