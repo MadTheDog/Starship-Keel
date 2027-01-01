@@ -42,7 +42,9 @@ namespace Sevo.Framework.Runtime
                 Require("PlayerState", "get_sessionMode", true, "PlayerState/SessionMode");
                 Require("PlayerState", "get_InLoadingScreen", true, boolean);
                 Require("PlayerState", "get_IsQuittingToDesktopOrTitle", true, boolean);
-                Require("Game.ItemInstanceCommon", "IsMineableWorldProp", true, boolean, "Game.WorldItemType");
+                if (Method(module, "Game.ItemInstanceCommon", "IsMineableWorldProp", true, boolean, "Game.WorldItemType") == null
+                    && Method(module, "Game.ItemInstanceCommon", "IsMineableWorldProp", true, boolean, "Game.WorldItemType", integer) == null)
+                    throw new InvalidOperationException("Missing gathering method contract: Game.ItemInstanceCommon.IsMineableWorldProp");
                 Require("Game.ItemInstanceCommon", "IsValidStackQuantity", true, boolean, "System.Single");
                 if (!Field(module, item, "id", integer, false) || !Field(module, item, "prefabId", integer, false)
                     || !Field(module, item, "itemType", "Game.WorldItemType", false)

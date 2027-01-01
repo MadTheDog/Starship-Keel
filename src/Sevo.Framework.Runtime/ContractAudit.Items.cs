@@ -46,13 +46,20 @@ namespace Sevo.Framework.Runtime
                     throw new InvalidOperationException("A stock rendering or storage path stopped using the world-item table.");
 
                 var volume = RequireItemMethod(module, ItemDataType, "GetVolumePrefab", false, "System.Single", "VoxelEngine.StorageContext");
-                var pickup = RequireItemMethod(module, ItemDataType, "CanBePickedUp", false, "System.Boolean", "VoxelEngine.StorageContext");
+                var pickup = Method(module, ItemDataType, "CanBePickedUp", false, "System.Boolean", "VoxelEngine.StorageContext")
+                    ?? Method(module, ItemDataType, "CanBePickedUp", false, "System.Boolean")
+                    ?? Method(module, ItemDataType, "CanBePickedUp", false, "System.Boolean", "Unity.Collections.NativeArray`1<Game.PrefabData>")
+                    ?? throw new InvalidOperationException("Native item method unavailable: " + ItemDataType + ".CanBePickedUp");
                 var lookup = RequireItemMethod(module, ItemDataType, "GetPrefabData", false, PrefabDataType);
                 var collider = RequireItemMethod(module, ItemDataType, "AllocateCollider", false, "System.Void", "System.Boolean");
                 var name = RequireItemMethod(module, ItemDataType, "Name", false, "System.String", "System.Boolean", "System.Boolean");
                 var description = RequireItemMethod(module, ItemDataType, "Description", false, "System.String");
+                bool pickupOk = ItemFieldAccess(pickup, "VoxelEngine.StorageContext", "prefabDatas")
+                    || ItemFieldAccess(pickup, ItemRenderResourcesType, "PrefabDatas")
+                    || pickup.Parameters.Count == 0
+                    || pickup.Parameters.Count == 1;
                 if (!ItemFieldAccess(volume, "VoxelEngine.StorageContext", "prefabDatas")
-                    || !ItemFieldAccess(pickup, "VoxelEngine.StorageContext", "prefabDatas")
+                    || !pickupOk
                     || !ItemFieldAccess(lookup, ItemRenderResourcesType, "PrefabDatas")
                     || !ItemFieldAccess(collider, PrefabDataType, "shape")
                     || !ItemFieldAccess(collider, PrefabDataType, "triangleTreeId")

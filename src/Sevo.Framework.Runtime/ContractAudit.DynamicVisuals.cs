@@ -109,8 +109,11 @@ namespace Sevo.Framework.Runtime
             const string handle = "VoxelEngine.DynamicDataHandle";
             try
             {
-                if (Method(module, lights, "RegisterLight", true, "System.Int32",
-                        "UnityEngine.Vector3", "System.Single", "System.Int32", "System.Int32", "System.Boolean")?.IsPublic != true
+                var registerLight = Method(module, lights, "RegisterLight", true, "System.Int32",
+                        "UnityEngine.Vector3", "System.Single", "System.Int32", "System.Int32", "System.Boolean")
+                    ?? Method(module, lights, "RegisterLight", true, "System.Int32",
+                        "UnityEngine.Vector3", "System.Single", "System.Int32", "System.Int32", "System.Boolean", "System.Int32");
+                if (registerLight?.IsPublic != true
                     || Method(module, lights, "ReleaseId", true, "System.Void", "System.Int32")?.IsPublic != true)
                     throw new InvalidOperationException("Missing LightRendererResources.RegisterLight / ReleaseId.");
 
@@ -140,8 +143,10 @@ namespace Sevo.Framework.Runtime
             const string surface = "Manager.AssetRepoSurfaceEffects";
             try
             {
+                var particleGetId = Method(module, particle, "GetId", true, "System.Int32", particle, "System.Boolean")
+                    ?? Method(module, particle, "GetId", true, "System.Int32", particle, "System.Boolean", "System.Int32");
                 if (Method(module, particle, "MakeParticle", true, particle, "System.Int32", "System.Int32", "System.Single")?.IsPublic != true
-                    || Method(module, particle, "GetId", true, "System.Int32", particle, "System.Boolean")?.IsPublic != true
+                    || particleGetId?.IsPublic != true
                     || Method(module, particle, "SetActive", true, "System.Void", "System.Int32", "System.Boolean", "System.Single")?.IsPublic != true
                     || Method(module, particle, "SetColor", true, "System.Void", "System.Int32", "UnityEngine.Color32")?.IsPublic != true
                     || Method(module, particle, "SetLocalPosition", true, "System.Void", "System.Int32", "UnityEngine.Vector3")?.IsPublic != true

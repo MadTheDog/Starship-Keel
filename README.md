@@ -42,7 +42,9 @@ See the [research gates](docs/KEEL-RESEARCH.md), [multi-input/output machines](d
 
 Keel 0.2.6 adds [shared voxel palettes, metallic and smoothness controls, larger block visuals and fixed-size repeat sections](docs/KEEL-FUNCTIONAL.md#block-visuals-in-keel-026).
 
-The test target is Windows x64 Mono, **Steam builds 26451593 / 26w45a, 26882366 / 26w48a, and 27048763 / 26w49a**, Unity **6000.6.6f1**. Keel evaluates required methods, layouts, and lifecycle hooks at runtime. Its BepInEx plugin ID is `local.sevo.modplatform`.
+Keel 0.2.15 adds verified compatibility with Starship EVO **Steam build ID 27825896 / 26w53a** (`experimental`, Unity `6000.6.6f1`, `Assembly-CSharp.dll` MVID `2c0f3767-4d19-4154-89a8-f5557d35ce33`) while retaining compatibility with **Steam build ID 27048763 / 26w49a** (`experimental`, Unity `6000.6.6f1`). On `26w53a`, `terrainMaterialRegistration` safely retains the stock terrain table if an older `26w49a` profile persisted a mod ore at stock slot `55` (fresh profiles allocate from slot `56+`), and the optional `terrainMiningDrops` / `terrainDepositScanner` hooks are safely disabled without blocking other capabilities while `OctreeNodeResources.CheckIfDropRock` is refactored into `RollMiningDrops`.
+
+The test target is Windows x64 Mono, **Steam builds 26451593 / 26w45a, 26882366 / 26w48a, 27048763 / 26w49a, and 27825896 / 26w53a**, Unity **6000.6.6f1**. Keel evaluates required methods, layouts, and lifecycle hooks at runtime. Its BepInEx plugin ID is `local.sevo.modplatform`.
 
 See the [0.2.4 verification results](docs/KEEL-0.2.4-VERIFICATION.md), [framework API](docs/FRAMEWORK.md), [examples](samples/README.md), and [changelog](CHANGELOG.md).
 

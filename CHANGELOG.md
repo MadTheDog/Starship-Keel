@@ -1,5 +1,14 @@
 # Starship Keel changelog
 
+## 0.2.15
+
+- Add verified compatibility with Starship EVO **Steam build ID 27825896 / 26w53a** (`experimental`, Unity `6000.6.6f1`, `Assembly-CSharp.dll` MVID `2c0f3767-4d19-4154-89a8-f5557d35ce33`) while retaining compatibility with **Steam build ID 27048763 / 26w49a** (`experimental`, Unity `6000.6.6f1`):
+  - Update `ContractAudit.Items` (`nativeItems`, `itemVisuals`, `tintedItemSurface`, `customItemMaterials`) to accept `26w53a`'s parameterless `ItemInstanceData.CanBePickedUp()` and `CanBePickedUp(NativeArray<PrefabData>)` overloads alongside `26w49a`'s `(StorageContext)` signature.
+  - Update `ContractAudit.DynamicVisuals` (`dynamicBlockLights`, `blockParticles`) to accept `26w53a`'s 6-parameter `LightRendererResources.RegisterLight` and 3-parameter `ParticleInstanceData.GetId` overloads alongside `26w49a` signatures.
+  - Update `ContractAudit.Gathering` (`gatheringHooks`) to accept `26w53a`'s 2-parameter `ItemInstanceCommon.IsMineableWorldProp(WorldItemType, int)` alongside `26w49a`.
+  - Stock terrain table note: `26w53a` added a new stock terrain material at slot `55`, so `terrainMaterialRegistration` safely retains the stock table if an older `26w49a` profile persisted a mod ore at slot `55` (fresh profiles allocate cleanly from slot `56+`).
+  - Optional `terrainMiningDrops` / `terrainDepositScanner` note: `26w53a` refactored `OctreeNodeResources.CheckIfDropRock` into `RollMiningDrops`; Keel safely disables those optional hooks without blocking any other capability.
+
 ## 0.2.11
 
 - `FunctionalBlockOptions` / `FunctionalBlockContext`: add opt-in `NativeStorageType` (`ItemStorageType?`) and `NativeStorageCapacity` (`float`, default `4000f`) on `FunctionalBlockOptions` plus `FunctionalBlockContext.TryGetStorageId(out int storageId)`. Managed functional blocks that opt in instantiate a `StorageCommandBrick<T>` subclass exposing `GetItemStorageId`/`GetItemStorageType`, allocate a native `StorageContainerData`, and register/unregister with `StorageConnectionLogic.OnBrickAdded`/`OnBrickRemoved` so stock and modded conveyor tubes physically connect to any flat surface of the block with native flanges and connection lights.
