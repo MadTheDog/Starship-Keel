@@ -12,8 +12,8 @@ using Sevo.Framework.Sdk;
 
 namespace Sevo.Framework.Runtime
 {
-    [BepInPlugin(Id,"Starship Keel","0.2.17")]
-    public sealed class Plugin : BaseUnityPlugin
+    [BepInPlugin(Id,"Starship Keel","0.2.18")]
+    public sealed partial class Plugin : BaseUnityPlugin
     {
         public const string Id="local.sevo.modplatform";
         private static Plugin? instance;
@@ -52,7 +52,7 @@ namespace Sevo.Framework.Runtime
                     "Owned disposable lab only. Requires a launcher session/profile marker. No world, blueprint or multiplayer safety guarantee.").Value
                     || Environment.GetEnvironmentVariable("SEVO_PLATFORM_EXPERIMENTAL_CONTENT")=="1";
                 bool functionalRequested=Config.Bind("Experimental","EnableFunctionalBlocks",false,
-                    "Allow validated functional commands in a managed disposable solo profile.").Value
+                    "Allow validated functional commands in a managed disposable profile. Check multiplayer support before enabling.").Value
                     || Environment.GetEnvironmentVariable("SEVO_KEEL_EXPERIMENTAL_FUNCTIONAL")=="1";
                 requested|=functionalRequested;
                 string? directory=Environment.GetEnvironmentVariable("SEVO_PLATFORM_STATE_DIR");
@@ -103,7 +103,7 @@ namespace Sevo.Framework.Runtime
                 CapabilityResult contextActions;
                 CapabilityResult inventoryViews;
                 CapabilityResult worldSurfaceQuery;
-                CapabilityResult gridRecovery;
+                CapabilityResult[] gridServices;
                 CapabilityResult wreckClaim;
                 CapabilityResult terrainEdits;
                 CapabilityResult asteroidTerrainEdits;
@@ -219,7 +219,7 @@ namespace Sevo.Framework.Runtime
                     contextActions = ContractAudit.EvaluateContextActions(metadata.MainModule);
                     inventoryViews = ContractAudit.EvaluateInventoryViews(metadata.MainModule);
                     worldSurfaceQuery = ContractAudit.EvaluateWorldSurfaceQuery(metadata.MainModule);
-                    gridRecovery = ContractAudit.EvaluateGridRecovery(metadata.MainModule);
+                    gridServices = AuditServices(metadata.MainModule);
                     wreckClaim = ContractAudit.EvaluateWreckClaim(metadata.MainModule);
                     terrainEdits = ContractAudit.EvaluateTerrainEdits(metadata.MainModule);
                     asteroidTerrainEdits = ContractAudit.EvaluateAsteroidTerrainEdits(metadata.MainModule);
@@ -775,12 +775,8 @@ namespace Sevo.Framework.Runtime
                     () => InstallContentHookPatches(vehicleControl, VehicleControlProvider.Install, VehicleControlProvider.Disable));
                 waypointFlight = InstallContentHook(waypointFlight, "EnableWaypointFlight", "WAYPOINT_FLIGHT",
                     () => InstallContentHookPatches(waypointFlight, WaypointFlightService.Install, WaypointFlightService.Disable));
-                gridRecovery = InstallContentHook(gridRecovery, "EnableGridRecovery", "GRID_RECOVERY",
-                    () =>
-                    {
-                        GridRecoveryService.Enable();
-                        return gridRecovery;
-                    }, GridRecoveryService.Disable);
+                gridServices = gridServices.Select(InstallGridService).ToArray();
+                var gridRecovery = gridServices.Single(result => result.Name == "gridRecovery");
                 wreckClaim = InstallContentHook(wreckClaim, "EnableWreckClaim", "WRECK_CLAIM", () =>
                 {
                     WreckClaimService.Enable(profile!, message => Logger.LogWarning(message));
@@ -857,7 +853,7 @@ namespace Sevo.Framework.Runtime
                 Logger.LogInfo(blockParticles.Name + ": " + blockParticles.Reason);
                 var stationCapabilities = new[] { stationBuyOffers, stationStock, orbitalPoints, modFactions,
                     stationMissions, stationServices, stationTraffic, generatedPoiLoot, surfaceSites };
-                if (!experimental && stationCapabilities.Any(capability => capability.Available))
+                if (!experimental && stationCapabilities.Concat(gridServices).Any(capability => capability.Available))
                     status.Mode = "experimental-content-hooks";
                 if (!experimental && (wreckClaim.Available || cameraView.Available || vehicleControl.Available || waypointFlight.Available || logicOutputs.Available || navigationMarkers.Available || navigationTargets.Available || gridAttachments.Available || gridDestruction.Available || mechanismPaths.Available || gridPhysics.Available || passivePivots.Available || articulatedHitches.Available || transferLinks.Available || blockAssemblies.Available || shipyardAssemblyEligibility.Available || terrainEdits.Available || seatedPoseTargets.Available || dismountPoses.Available || gridRecovery.Available || worldSurfaceQuery.Available || contextActions.Available || inventoryViews.Available || items.Available || machineRecipes.Available || multiIoMachines.Available || gathering.Available || recipes.Available || researchUnlockGates.Available || fluids.Available
                     || oreGeneration.Available || oreScanner.Available || oreDiscovery.Available || resourceFieldSurvey.Available || terrainMaterials.Available
@@ -868,6 +864,7 @@ namespace Sevo.Framework.Runtime
                     visualCapability,materialCapability,paintCapability,repeatCapability,blockRepeatCapability,defaultPaintCapability,modularCapability,
                     codexCapability, items, itemCodex, itemVisuals, tintedItemSurface, customItemMaterials, machineRecipes, multiIoMachines, gathering, recipes, researchUnlockGates, fluids, oreGeneration, oreScanner, oreDiscovery, resourceFieldSurvey, terrainDepositScanner, terrainDepositNativeHighlights, terrainMaterials,
                     bodyEnvironment, atmosphereSampling, atmospherePositionSampling, atmosphereObservers, terrainTextureOverrides, terrainMaterialRegistration, celestialLayout, galaxyCatalogPreview, galaxyCatalogPublication, terrainPlacement, terrainRadialPlacement, terrainAuthoredSurfacePlacement, terrainMiningDrops, planetTerrainGeneration, asteroidTerrainGeneration, storageConnectors, flushStoragePlacement, selectablePassThrough, nativeBlockVariants, contextActions, inventoryViews, worldSurfaceQuery, terrainAnchors, terrainAnchorAttachments, gridRecovery, wreckClaim, stockWreckClaim, terrainEdits, asteroidTerrainEdits, seatedPoseTargets, dismountPoses, blockAssemblies, shipyardAssemblyEligibility, machineWorkRateModifiers, transferLinks, gridPhysics, gridPointMotion, passivePivots, articulatedHitches, sublightControl, preparedSublightControl, unpilotedSublightControl, cameraView, mechanismPaths, connectedRails, stockRailTools, gridAttachments, gridDestruction, navigationMarkers, persistentWaypoints, persistentWaypointMap, navigationTargets, logicOutputs, vehicleControl, waypointFlight, paintTools, keybinds, modalMenus, shipInteraction, dynamicBlockVisuals, dynamicBlockLights, blockParticles, blockInspection, physicalWiring, storageTransportPipeline, interactiveDisplays})
+                    .Concat(gridServices.Where(result => result.Name != "gridRecovery"))
                     .Concat(stationCapabilities)
                     .Select(result=>new StatusCapability{Name=result.Name,Available=result.Available,Reason=result.Reason}).ToArray();
                 Logger.LogInfo(functionalCapability.Name+": "+functionalCapability.Reason);
@@ -1490,6 +1487,9 @@ namespace Sevo.Framework.Runtime
         private void Update()
         {
             if(KeelFunctionalCommand.Enabled) KeelFunctionalCommand.StopOutsideSolo();
+            ModNetworkService.Tick();
+            GridRecoveryService.FlushPending();
+            GridTelemetryService.Tick();
             WreckClaimService.Tick();
             AtmosphereObservers.Tick();
             InteractiveDisplayService.Tick();

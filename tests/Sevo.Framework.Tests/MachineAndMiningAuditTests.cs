@@ -51,7 +51,7 @@ internal static class MachineAndMiningAuditTests
 
         // Verify breaking CheckIfDropRock SpawnRandomItem rejects terrainMiningDrops without affecting machineRecipes.
         var octree = module.GetType("World.Terrain.OctreeNodeResources");
-        var drop = octree.Methods.Single(m => m.Name == "CheckIfDropRock");
+        var drop = octree.Methods.Single(m => m.Name is "CheckIfDropRock" or "RollMiningDrops");
         var spawnCall = drop.Body.Instructions.Single(ins =>
             ins.Operand is MethodReference mr && mr.Name == "SpawnRandomItem");
         var savedSpawnOp = spawnCall.OpCode;

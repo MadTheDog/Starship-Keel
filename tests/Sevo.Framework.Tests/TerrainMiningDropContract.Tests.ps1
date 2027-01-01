@@ -21,7 +21,7 @@ try {
     $module.Mvid = [Guid]::NewGuid()
     Assert-Capability $true 'unrelated MVID change'
 
-    $mining = $module.GetType('World.Terrain.OctreeNodeResources').Methods | Where-Object Name -eq 'CheckIfDropRock'
+    $mining = $module.GetType('World.Terrain.OctreeNodeResources').Methods | Where-Object { $_.Name -in 'CheckIfDropRock', 'RollMiningDrops' }
     $spawn = $mining.Body.Instructions | Where-Object {
         $_.Operand -is [Mono.Cecil.MethodReference] -and $_.Operand.Name -eq 'SpawnRandomItem'
     }

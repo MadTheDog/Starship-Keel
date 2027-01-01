@@ -200,7 +200,7 @@ internal static class BlockSurfaceTests
             Check(entry.Body.Instructions.Any(x=>x.Operand is MethodReference method && method.Name=="get_RepeatVisual")
                 && entry.Body.Instructions.Any(x=>x.Operand is MethodReference method && method.Name=="get_PlacementGizmo")
                 && entry.Body.Instructions.Any(x=>x.Operand is MethodReference called && called.Name=="RegisterPrepared"
-                    && called.Parameters.Last().ParameterType.Name=="BlockPlacementGizmoOptions"),name+" forwards section and gizmo options");
+                    && called.Parameters.Any(p=>p.Name=="placementGizmo" && p.ParameterType.Name=="BlockPlacementGizmoOptions")),name+" forwards section and gizmo options");
         }
         var material=runtime.GetType("Sevo.Framework.Runtime.VoxelVisualMaterial");
         Check(material.Methods.Count(m=>m.IsPublic && m.IsConstructor)==4 &&

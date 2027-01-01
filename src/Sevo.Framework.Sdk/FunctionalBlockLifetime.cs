@@ -62,6 +62,18 @@ namespace Sevo.Framework.Sdk
             });
         }
 
+        internal void HealthUpdated(float damage, byte previous, byte current)
+        {
+            if (stage == Stage.Running && !dispatching && behavior != null)
+                Dispatch(() => behavior!.OnHealthUpdated(damage, previous, current));
+        }
+
+        internal void GameplayDestroyed(bool destroyed)
+        {
+            if (stage == Stage.Running && !dispatching && behavior != null)
+                Dispatch(() => behavior!.OnEntityIsGameplayDestroyed(destroyed));
+        }
+
         internal void EmitPulseInput()
         {
             if (stage != Stage.Running || dispatching || behavior == null) return;

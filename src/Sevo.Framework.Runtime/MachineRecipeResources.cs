@@ -111,9 +111,19 @@ namespace Sevo.Framework.Runtime
                     if (known) break;
                 }
             var volume = item.GetVolumeInLiter(context);
-            if (!known || !prefab.renderData.IsValid || !item.CanBePickedUp(context)
+            if (!known || !prefab.renderData.IsValid || !CanStore(item, context)
                 || volume <= 0f || !float.IsFinite(volume))
                 throw new InvalidOperationException("Recipe requires an exact live, storable stock or Keel item.");
+        }
+
+        // Only used while validating declarations, outside the machine job.
+        private static bool CanStore(ItemInstanceData item, StorageContext context)
+        {
+            const string name = "CanBePickedUp";
+            var current = typeof(ItemInstanceData).GetMethod(name, new[] { typeof(Unity.Collections.NativeArray<PrefabData>) });
+            if (current != null) return current.Invoke(item, new object[] { context.prefabDatas }) is true;
+            var legacy = typeof(ItemInstanceData).GetMethod(name, new[] { typeof(StorageContext) });
+            return legacy?.Invoke(item, new object[] { context }) is true;
         }
 
         private static bool IsStockIdentity(CraftingElement stock, ItemInstanceData item, PrefabData prefab)

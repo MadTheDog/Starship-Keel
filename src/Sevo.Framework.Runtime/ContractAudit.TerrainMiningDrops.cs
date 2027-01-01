@@ -28,12 +28,17 @@ namespace Sevo.Framework.Runtime
                         boolean, "World.Terrain.OctreeNodeData", "Unity.Mathematics.int3")
                     ?? Method(module, octree, "CheckIfDropRock", true, voidType, integer, "Manager.ImpactData", voxel,
                         boolean, "World.Terrain.OctreeNodeData&", "Unity.Mathematics.int3")
-                    ?? throw new InvalidOperationException("Terrain mining dependency changed: " + octree + ".CheckIfDropRock");
+                    ?? Method(module, octree, "RollMiningDrops", true, voidType, "Manager.ImpactData", voxel,
+                        "World.Terrain.OctreeNodeData", "Unity.Mathematics.int3", integer, boolean)
+                    ?? throw new InvalidOperationException("Terrain mining drop signature changed.");
                 var edit = Method(module, octree, "UpdateDensitiesOnNode", true, voidType, integer,
                         "Unity.Mathematics.float3", "Manager.ImpactData", "Vector3l")
                     ?? Method(module, octree, "RecordMiningDamage", true, boolean, "World.Terrain.OctreeNodeData",
                         "Unity.Mathematics.float3", "Manager.ImpactData",
                         "Unity.Collections.NativeList`1<System.Int32>", voxel + "&")
+                    ?? Method(module, octree, "RecordMiningDamage", true, boolean, "World.Terrain.OctreeNodeData",
+                        "Unity.Mathematics.float3", "Manager.ImpactData",
+                        "Unity.Collections.NativeList`1<System.Int32>", "System.Int32", voxel + "&")
                     ?? throw new InvalidOperationException("Terrain mining dependency changed: " + octree + ".RecordMiningDamage/UpdateDensitiesOnNode");
                 var spawn = Require(item, "SpawnRandomItem", true, integer, item + "&", "Vector3l",
                     "Unity.Mathematics.float2", "World.WorldPropCommon/WorldPropId[]");

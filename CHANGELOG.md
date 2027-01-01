@@ -1,5 +1,22 @@
 # Starship Keel changelog
 
+## 0.2.18 (unreleased)
+
+- Add opt-in [grid services](docs/KEEL-GRID-SERVICES.md) for power producers, buffers, always-on drains, heat and shields. Mods using the new APIs require Keel 0.2.18.
+- Add functional block health and destruction callbacks. Server repair policies can charge resources, limit each hit or veto a pulse. A pulse can still cross a hull threshold.
+- Allow mods to veto automatic recovery while repairs continue. Explicit server recovery checks hull integrity and stock eligibility, then sends the transition to ready clients.
+- Add namespaced Mirror messages, read-only power and heat telemetry, and multiplayer server destruction notifications. Wreck claims, functional inputs and storage transfers retain solo restrictions.
+- Update gathering, pickup, mining, density and scanner contracts for Steam build ID 27825896 / 26w53a while preserving previously recognized overloads.
+- The clean Release build passed with 913 automated checks, including 41 grid checks. In-game and multiplayer validation remain pending.
+
+## 0.2.17
+
+- Preserve dynamic native material slots selected through `VoxelVisualMaterial.FromTemplateSlot`. Custom material fallbacks still require a supported baked slot.
+
+## 0.2.16
+
+- Add `VoxelVisualMaterial.FromTemplateSlot` so mods can reuse a stock template's material directly.
+
 ## 0.2.15
 
 - Add verified compatibility with Starship EVO **Steam build ID 27825896 / 26w53a** (`experimental`, Unity `6000.6.6f1`, `Assembly-CSharp.dll` MVID `2c0f3767-4d19-4154-89a8-f5557d35ce33`) while retaining compatibility with **Steam build ID 27048763 / 26w49a** (`experimental`, Unity `6000.6.6f1`):

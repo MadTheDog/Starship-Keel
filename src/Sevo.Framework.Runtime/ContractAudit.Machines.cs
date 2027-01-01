@@ -30,6 +30,10 @@ namespace Sevo.Framework.Runtime
         public static CapabilityResult EvaluateMachineRecipes(ModuleDefinition module)
         {
             const string capability = "machineRecipes";
+            if (Method(module, MachineItem, "CanBePickedUp", false, MachineBool,
+                    "Unity.Collections.NativeArray`1<Game.PrefabData>")?.IsPublic != true
+                && Method(module, MachineItem, "CanBePickedUp", false, MachineBool, MachineContext)?.IsPublic != true)
+                return new CapabilityResult(capability, false, "Missing prefab-aware item pickup check.");
             try
             {
                 AuditMachineBoundaries(module);

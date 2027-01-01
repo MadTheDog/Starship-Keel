@@ -38,6 +38,15 @@ namespace Sevo.Framework.Runtime
 
         public static bool IsAvailable => enabled && ItemRegistration.IsAvailable;
 
+        private static bool IsMineable(WorldItemType type, int prefabId)
+        {
+            const string name = "IsMineableWorldProp";
+            var current = typeof(ItemInstanceCommon).GetMethod(name, new[] { typeof(WorldItemType), typeof(int) });
+            if (current != null) return current.Invoke(null, new object[] { type, prefabId }) is true;
+            var legacy = typeof(ItemInstanceCommon).GetMethod(name, new[] { typeof(WorldItemType) });
+            return legacy?.Invoke(null, new object[] { type }) is true;
+        }
+
         /// <summary>Declare from the dependent plugin's Awake. Use the exact native source type and prefab ID.</summary>
         public static void RegisterDrop(string ownerId, string localName, WorldItemType sourceType, int sourcePrefabId,
             string outputItemKey, int quantity)
@@ -45,7 +54,7 @@ namespace Sevo.Framework.Runtime
             var key = ownerId + ":" + localName;
             ContentAllocator.ValidateKey(key);
             ContentAllocator.ValidateKey(outputItemKey);
-            if (sourceType == WorldItemType.brick || !ItemInstanceCommon.IsMineableWorldProp(sourceType))
+            if (sourceType == WorldItemType.brick || !IsMineable(sourceType, sourcePrefabId))
                 throw new ArgumentOutOfRangeException(nameof(sourceType));
             if (sourcePrefabId <= 0)
                 throw new ArgumentOutOfRangeException(nameof(sourcePrefabId));

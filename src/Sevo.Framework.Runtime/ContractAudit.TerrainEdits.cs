@@ -112,7 +112,10 @@ namespace Sevo.Framework.Runtime
                 {
                     var recordDamage = Method(module, resources, "RecordMiningDamage", true, flag,
                         node, "Unity.Mathematics.float3", "Manager.ImpactData",
-                        "Unity.Collections.NativeList`1<System.Int32>", sample + "&");
+                        "Unity.Collections.NativeList`1<System.Int32>", sample + "&")
+                    ?? Method(module, resources, "RecordMiningDamage", true, flag,
+                        node, "Unity.Mathematics.float3", "Manager.ImpactData",
+                        "Unity.Collections.NativeList`1<System.Int32>", "System.Int32", sample + "&");
                     var refreshDamage = Method(module, resources, "RefreshMiningDamage", true, nothing,
                         integer, "Unity.Mathematics.float3", "System.Single", "Vector3l");
                     var accumulate = Method(module, resources, "AccumulateDamage", true, nothing,

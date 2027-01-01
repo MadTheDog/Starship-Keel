@@ -481,6 +481,18 @@ namespace Sevo.Framework.Runtime
             lifetime.EmitPulseInput();
         }
 
+        internal void HealthUpdated(float damage, byte previous, byte current)
+        {
+            if (CanRun) lifetime?.HealthUpdated(damage, previous, current);
+        }
+
+        internal static void GameplayDestroyed(EntityBricks bricks, bool destroyed)
+        {
+            foreach (var state in new List<FunctionalCommandState>(Live))
+                if (state.CanRun && state.Command.brickCoord.entity.Bricks == bricks)
+                    state.lifetime?.GameplayDestroyed(destroyed);
+        }
+
         internal void SetAnalogFrom(Command source, float normalizedValue)
         {
             if (lifetime == null || !CanRun) return;

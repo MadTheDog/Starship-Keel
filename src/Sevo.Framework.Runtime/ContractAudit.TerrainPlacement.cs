@@ -289,7 +289,10 @@ namespace Sevo.Framework.Runtime
                     TerrainVoid, "System.Int32", "Unity.Mathematics.float3", "Manager.ImpactData", "Vector3l");
                 var regionMining = Method(module, PlacementNodes, "RecordMiningDamage", true,
                     "System.Boolean", PlacementNode, "Unity.Mathematics.float3", "Manager.ImpactData",
-                    "Unity.Collections.NativeList`1<System.Int32>", PlacementVoxel + "&");
+                    "Unity.Collections.NativeList`1<System.Int32>", PlacementVoxel + "&")
+                    ?? Method(module, PlacementNodes, "RecordMiningDamage", true,
+                    "System.Boolean", PlacementNode, "Unity.Mathematics.float3", "Manager.ImpactData",
+                    "Unity.Collections.NativeList`1<System.Int32>", "System.Int32", PlacementVoxel + "&");
                 bool solidNegative;
                 if (legacyMining?.HasBody == true)
                 {
@@ -312,6 +315,19 @@ namespace Sevo.Framework.Runtime
                         && ReferenceEquals(instruction.Operand, local)
                         && instruction.Next is { OpCode.Code: Code.Ldc_R4, Operand: 0f }
                         && instruction.Next.Next?.OpCode.Code == Code.Clt));
+                    var attempts = Method(module, "World.Terrain.TerrainMaterialCommon", "GetMiningDropAttempts",
+                        true, "System.Int32", "System.Single", "System.Single", "System.Boolean");
+                    if (!solidNegative && attempts?.HasBody == true && attempts.Body.Instructions.Count >= 6
+                        && il.Any(i => i.OpCode.Code == Code.Call && i.Operand is MethodReference target
+                            && target.FullName == attempts.FullName && i.Previous?.Previous != null
+                            && TerrainPlacementCall(i.Previous.Previous, PlacementVoxel, density.Name)))
+                    {
+                        var gate = attempts.Body.Instructions;
+                        solidNegative = gate[0].OpCode.Code == Code.Ldarg_0
+                            && gate[1] is { OpCode.Code: Code.Ldc_R4, Operand: 0f }
+                            && gate[2].OpCode.Code is Code.Blt_Un_S or Code.Blt_Un && gate[2].Operand == gate[5]
+                            && gate[3].OpCode.Code == Code.Ldc_I4_0 && gate[4].OpCode.Code == Code.Ret;
+                    }
                 }
                 else
                 {

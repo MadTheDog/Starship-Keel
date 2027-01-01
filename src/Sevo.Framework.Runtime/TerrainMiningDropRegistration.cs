@@ -47,7 +47,9 @@ namespace Sevo.Framework.Runtime
                     new[] { typeof(int), typeof(ImpactData), typeof(VoxelNodeData), typeof(bool), typeof(OctreeNodeData), typeof(int3) })
                 ?? AccessTools.DeclaredMethod(typeof(OctreeNodeResources), "CheckIfDropRock",
                     new[] { typeof(int), typeof(ImpactData), typeof(VoxelNodeData), typeof(bool), typeof(OctreeNodeData).MakeByRefType(), typeof(int3) })
-                ?? throw new MissingMethodException("OctreeNodeResources.CheckIfDropRock");
+                ?? AccessTools.DeclaredMethod(typeof(OctreeNodeResources), "RollMiningDrops",
+                    new[] { typeof(ImpactData), typeof(VoxelNodeData), typeof(OctreeNodeData), typeof(int3), typeof(int), typeof(bool) })
+                ?? throw new MissingMethodException("Terrain mining drop signature changed.");
             warning = reportWarning;
             harmony.Patch(drop, transpiler: new HarmonyMethod(typeof(TerrainMiningDropRegistration), nameof(BridgeStockSpawn))
                 { priority = Priority.Last });
@@ -74,7 +76,7 @@ namespace Sevo.Framework.Runtime
             }
         }
 
-        private static IEnumerable<CodeInstruction> BridgeStockSpawn(IEnumerable<CodeInstruction> instructions)
+        private static IEnumerable<CodeInstruction> BridgeStockSpawn(IEnumerable<CodeInstruction> instructions, System.Reflection.MethodBase __originalMethod)
         {
             var spawn = AccessTools.DeclaredMethod(typeof(ItemInstanceData), nameof(ItemInstanceData.SpawnRandomItem),
                 new[] { typeof(ItemInstanceData).MakeByRefType(), typeof(Vector3l), typeof(float2), typeof(WorldPropCommon.WorldPropId[]) });
@@ -91,7 +93,7 @@ namespace Sevo.Framework.Runtime
                 || code[index - 4].operand is not LocalBuilder spawned || spawned.LocalType != typeof(ItemInstanceData)
                 || !LoadsLocal(code[index + 2], spawned))
                 throw new InvalidOperationException("The live terrain mining impulse no longer uses the native spawn output.");
-            call.opcode = OpCodes.Ldarg_2;
+            call.opcode = __originalMethod.GetParameters()[1].ParameterType == typeof(VoxelNodeData) ? OpCodes.Ldarg_1 : OpCodes.Ldarg_2;
             call.operand = null;
             code.Insert(index + 1, new CodeInstruction(OpCodes.Call, bridge));
             return code;

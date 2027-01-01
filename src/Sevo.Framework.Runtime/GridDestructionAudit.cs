@@ -81,11 +81,9 @@ namespace Sevo.Framework.Runtime
                     || Method(module, GridEntity, "get_IsInitialized", false, GridBoolean)?.IsPublic != true
                     || Method(module, GridEntity, "get_WillBeUnspawned", false, GridBoolean)?.IsPublic != true)
                     throw new InvalidOperationException("Grid identity or live-grid snapshot members changed.");
-                if (Method(module, "PlayerState", "get_sessionMode", true, "PlayerState/SessionMode")?.IsPublic != true
-                    || module.GetType("PlayerState/SessionMode")?.Fields.SingleOrDefault(field => field.Name == "solo" && field.IsLiteral)?.Constant is not 1
-                    || Method(module, "PlayerState", "get_InLoadingScreen", true, GridBoolean)?.IsPublic != true
+                if (Method(module, "PlayerState", "get_InLoadingScreen", true, GridBoolean)?.IsPublic != true
                     || Method(module, "PlayerState", "get_IsQuittingToDesktopOrTitle", true, GridBoolean)?.IsPublic != true)
-                    throw new InvalidOperationException("The solo session or world loading guards changed.");
+                    throw new InvalidOperationException("The world loading guards changed.");
 
                 return new CapabilityResult(capability, true, "Authoritative stock grid destruction transition and read-only snapshot validated.");
             }

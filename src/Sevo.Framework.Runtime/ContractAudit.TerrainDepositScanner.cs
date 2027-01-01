@@ -91,7 +91,8 @@ namespace Sevo.Framework.Runtime
             const string record = "World.Terrain.OreScannerData";
             const string records = "Unity.Collections.NativeList`1<" + record + ">";
             const string voxels = "Unity.Collections.NativeArray`1<World.Terrain.VoxelNodeData>";
-            var geometry = Method(module, job, "ComputeGeoState", false, "System.Void")?.Body?.Instructions;
+            var geometry = (Method(module, job, "ComputeGeoState", false, "System.Void")
+                ?? Method(module, job, "ComputeGeoState", false, "System.Void", "System.Boolean"))?.Body?.Instructions;
             var update = Method(module, jobs, "UpdatePreviousJobs", true, "System.Void")?.Body?.Instructions;
             var publish = (Method(module, jobs, "OnComputeGeoJobFinished", true, "System.Void", job, "System.Single")
                 ?? Method(module, jobs, "OnComputeGeoJobFinished", true, "System.Void", job))?.Body?.Instructions;

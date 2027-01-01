@@ -1,6 +1,6 @@
 # Recovering a player-owned grid
 
-Enable `[Experimental] EnableGridRecovery` or `SEVO_KEEL_EXPERIMENTAL_GRID_RECOVERY=1` in a managed solo profile. On the main game thread during normal loaded play, pass the current `ParentEntity` to `GridRecoveryService.TryRecover`.
+Enable `[Experimental] EnableGridRecovery` or `SEVO_KEEL_EXPERIMENTAL_GRID_RECOVERY=1` in a managed profile. For 0.2.18 server authority, automatic vetoes, optional resets and matched-client requirements, see [grid services](KEEL-GRID-SERVICES.md). On the main game thread during normal loaded play, pass the current `ParentEntity` to `GridRecoveryService.TryRecover`.
 
 Keel verifies that the same entity is still registered under its persistent grid ID and calls the game's ordinary recovery gate. The grid must be defeated, player-owned and repaired to the stock hull threshold. The call reports true only when the native gate accepts recovery. Use this from repair consoles or a vehicle recovery interaction.
 

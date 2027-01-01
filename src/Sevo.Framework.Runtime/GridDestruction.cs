@@ -7,7 +7,7 @@ using VoxelEngine;
 
 namespace Sevo.Framework.Runtime
 {
-    /// <summary>Observes confirmed stock grid destruction in an active solo session.</summary>
+    /// <summary>Observes confirmed stock grid destruction on the authoritative server.</summary>
     public static class GridDestruction
     {
         private static readonly GridDestructionObservers Observers = new GridDestructionObservers();
@@ -41,7 +41,7 @@ namespace Sevo.Framework.Runtime
 
         private static bool IsActiveGrid(ParentEntity grid)
             => Environment.CurrentManagedThreadId == gameThreadId && NetworkServer.active
-                && PlayerState.sessionMode == PlayerState.SessionMode.solo && !PlayerState.InLoadingScreen
+                && !PlayerState.InLoadingScreen
                 && !PlayerState.IsQuittingToDesktopOrTitle && grid != null && grid.IsInitialized && !grid.WillBeUnspawned;
 
         private static void BeforeDestruction(ParentEntity __instance, out GridDestructionNotice? __state)

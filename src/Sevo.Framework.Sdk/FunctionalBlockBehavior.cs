@@ -21,6 +21,9 @@ namespace Sevo.Framework.Sdk
         /// <summary>Called when a player manually activates this block with AllowManualActivation enabled.</summary>
         public virtual void OnManualActivate(float localHitX, float localHitY, float localHitZ) { }
 
+        public virtual void OnHealthUpdated(float damage, byte previous, byte current) { }
+        public virtual void OnEntityIsGameplayDestroyed(bool destroyed) { }
+
         /// <summary>Called when this behavior is released, including after a callback fails.</summary>
         public virtual void OnDespawn() { }
     }

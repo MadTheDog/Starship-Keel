@@ -6,6 +6,8 @@ Starship Keel is a modding framework for Starship EVO. Its SDK assigns persisten
 
 Use **Update Keel** for an Uplink-prepared profile. If you manage BepInEx separately and launch the game independently, you can use **Add from GitHub** with `MadTheDog/Starship-Keel` to install the `-Uplink.zip` asset from the package library. Use one Keel installation per profile.
 
+See the [0.2.18 grid services and multiplayer guide](docs/KEEL-GRID-SERVICES.md) for experimental settings, examples, server authority and remaining solo restrictions.
+
 ## Manual install with BepInEx
 
 Use this option if Starship EVO already runs with BepInEx 5.4.23.5 on Windows x64 Mono.

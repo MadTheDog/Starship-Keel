@@ -49,6 +49,8 @@ if(args.Length>0 && args[0]=="audit") {
  return;
 }
 int checks=0;
+GridServiceTests.Run(Check);
+if (args.FirstOrDefault() == "grid") { Console.WriteLine($"{checks} grid checks passed"); return; }
 using (var stationContracts = ModuleDefinition.ReadModule(".refs/game/Assembly-CSharp.dll"))
 {
     if (!Sevo.Framework.Runtime.ContractAudit.EvaluateStationBuyOffers(stationContracts).Available)
